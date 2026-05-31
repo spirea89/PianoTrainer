@@ -369,6 +369,23 @@ select {
   transition: width 70ms linear;
 }
 
+.sensitivity-control {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px);
+  gap: 6px;
+  margin-top: 14px;
+}
+
+#sensitivitySelect {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #cbd8e6;
+  border-radius: 12px;
+  background: #f8fbff;
+  color: var(--ink);
+  font-weight: 800;
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -461,6 +478,10 @@ select {
 
   .controls {
     display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .sensitivity-control {
     grid-template-columns: 1fr;
   }
 }

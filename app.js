@@ -41,6 +41,7 @@ const listenButton = document.querySelector("#listenButton");
 const skipButton = document.querySelector("#skipButton");
 const levelBar = document.querySelector("#levelBar");
 const levelValue = document.querySelector("#levelValue");
+const sensitivitySelect = document.querySelector("#sensitivitySelect");
 const noteHead = document.querySelector("#noteHead");
 const noteStem = document.querySelector("#noteStem");
 const ledgerLines = document.querySelector("#ledgerLines");
@@ -49,6 +50,29 @@ const NOTE_X = 450;
 const E4_Y = 250;
 const STEP = 17.5;
 const CENTER_LINE_Y = 180;
+const SENSITIVITY = {
+  easy: {
+    correctFrames: 3,
+    wrongFrames: 14,
+    silenceRms: 0.006,
+    decayOnMiss: 1,
+    decayOnWrong: 1,
+  },
+  normal: {
+    correctFrames: 6,
+    wrongFrames: 10,
+    silenceRms: 0.01,
+    decayOnMiss: 1,
+    decayOnWrong: 2,
+  },
+  strict: {
+    correctFrames: 10,
+    wrongFrames: 7,
+    silenceRms: 0.015,
+    decayOnMiss: 2,
+    decayOnWrong: 3,
+  },
+};
 
 let audioContext;
 let analyser;
@@ -75,6 +99,16 @@ authForm.addEventListener("submit", login);
 signupButton.addEventListener("click", signup);
 logoutButton.addEventListener("click", logout);
 noteSelect.addEventListener("change", () => selectNote(Number(noteSelect.value)));
+sensitivitySelect.addEventListener("change", () => {
+  localStorage.setItem("pianoTrainerSensitivity", sensitivitySelect.value);
+  resetDetectionFrames();
+  statusText.textContent = listening ? sensitivityStatusText() : "Press Start listening when you are ready.";
+});
+
+const savedSensitivity = localStorage.getItem("pianoTrainerSensitivity");
+if (SENSITIVITY[savedSensitivity]) {
+  sensitivitySelect.value = savedSensitivity;
+}
 
 async function toggleListening() {
   if (listening) {
@@ -106,7 +140,7 @@ async function toggleListening() {
     listening = true;
     listenButton.textContent = "Stop listening";
     listenButton.classList.add("listening");
-    statusText.textContent = "Listening. Play the target note clearly.";
+    statusText.textContent = sensitivityStatusText();
     diagnosticText.textContent = describeStream(currentStream);
     detectPitch();
   } catch (error) {
@@ -151,7 +185,8 @@ function detectPitch() {
     compareNote(heardNote);
   } else {
     heardName.textContent = "--";
-    correctFrames = 0;
+    const sensitivity = currentSensitivity();
+    correctFrames = Math.max(0, correctFrames - sensitivity.decayOnMiss);
     wrongFrames = 0;
   }
 
@@ -161,18 +196,19 @@ function detectPitch() {
 function compareNote(heardNote) {
   const distance = Math.abs(heardNote.midi - currentNote.midi);
   const isCorrect = distance === 0;
+  const sensitivity = currentSensitivity();
 
-  correctFrames = isCorrect ? correctFrames + 1 : 0;
+  correctFrames = isCorrect ? correctFrames + 1 : Math.max(0, correctFrames - sensitivity.decayOnWrong);
   wrongFrames = !isCorrect ? wrongFrames + 1 : 0;
 
-  if (correctFrames > 8) {
+  if (correctFrames >= sensitivity.correctFrames) {
     setState("correct");
     statusText.textContent = "Correct!";
     if (!advanceTimer) {
       recordCorrectNote();
       advanceTimer = window.setTimeout(nextRandomNote, 450);
     }
-  } else if (wrongFrames > 8) {
+  } else if (wrongFrames >= sensitivity.wrongFrames) {
     setState("wrong");
     statusText.textContent = "Try again.";
   }
@@ -184,24 +220,22 @@ function nextRandomNote() {
     currentNote = pickRandomNote();
   } while (currentNote.midi === previous.midi && NOTES.length > 1);
 
-  correctFrames = 0;
-  wrongFrames = 0;
+  resetDetectionFrames();
   window.clearTimeout(advanceTimer);
   advanceTimer = undefined;
   renderTarget();
   setState("idle");
-  statusText.textContent = listening ? "Listening. Play the target note clearly." : "Press Start listening when you are ready.";
+  statusText.textContent = listening ? sensitivityStatusText() : "Press Start listening when you are ready.";
 }
 
 function selectNote(index) {
   currentNote = NOTES[index];
-  correctFrames = 0;
-  wrongFrames = 0;
+  resetDetectionFrames();
   window.clearTimeout(advanceTimer);
   advanceTimer = undefined;
   renderTarget();
   setState("idle");
-  statusText.textContent = listening ? "Listening. Play the target note clearly." : "Press Start listening when you are ready.";
+  statusText.textContent = listening ? sensitivityStatusText() : "Press Start listening when you are ready.";
 }
 
 function pickRandomNote() {
@@ -263,6 +297,27 @@ function addLedgerLine(y) {
 function setState(state) {
   trainer.classList.toggle("correct", state === "correct");
   trainer.classList.toggle("wrong", state === "wrong");
+}
+
+function resetDetectionFrames() {
+  correctFrames = 0;
+  wrongFrames = 0;
+}
+
+function currentSensitivity() {
+  return SENSITIVITY[sensitivitySelect.value] || SENSITIVITY.normal;
+}
+
+function sensitivityStatusText() {
+  if (sensitivitySelect.value === "easy") {
+    return "Listening in easy mode. Shorter notes can count.";
+  }
+
+  if (sensitivitySelect.value === "strict") {
+    return "Listening in strict mode. Hold each note clearly.";
+  }
+
+  return "Listening. Play the target note clearly.";
 }
 
 function noteFromFrequency(frequency) {
@@ -618,7 +673,7 @@ function describeStream(stream) {
 function autoCorrelate(buffer, sampleRate) {
   const rms = getRms(buffer);
 
-  if (rms < 0.01) {
+  if (rms < currentSensitivity().silenceRms) {
     return -1;
   }
 
