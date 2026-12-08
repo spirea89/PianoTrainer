@@ -64,6 +64,23 @@ enum SongPassage {
   let last = min(count-1,max(first,selection.upperBound))
   return first..<(last+1)
  }
+ static func movingStart(_ selection: ClosedRange<Int>, to boundary: Int, count: Int) -> ClosedRange<Int> {
+  guard count > 0 else { return selection }
+  let valid = range(selection,count:count)
+  let start = min(valid.upperBound-1,max(0,boundary))
+  return start...(valid.upperBound-1)
+ }
+ static func movingEnd(_ selection: ClosedRange<Int>, to boundary: Int, count: Int) -> ClosedRange<Int> {
+  guard count > 0 else { return selection }
+  let valid = range(selection,count:count)
+  let end = min(count,max(valid.lowerBound+1,boundary))
+  return valid.lowerBound...(end-1)
+ }
+}
+
+enum PlaybackArticulation: String, CaseIterable, Sendable {
+ case legato = "Legato"
+ case nonLegato = "Non-legato"
 }
 
 struct MelodyEvent: Sendable {
@@ -75,7 +92,9 @@ struct MelodyEvent: Sendable {
 struct MelodyPlan: Sendable {
  let events: [MelodyEvent]
  let duration: Double
- init(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double) {
+ let articulation: PlaybackArticulation
+ init(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double, articulation: PlaybackArticulation = .nonLegato) {
+  self.articulation = articulation
   let secondsPerBeat = 60 / min(180,max(40,bpm))
   let rests = Dictionary(uniqueKeysWithValues: song.measures.filter { $0.rest > 0 }.compactMap { measure in measure.notes.last.map { ($0.id,measure.rest) } })
   var cursor = 0.0
@@ -95,18 +114,27 @@ struct MelodyPlan: Sendable {
   guard time >= 0 && time < duration else { return nil }
   return events.first { time >= $0.start && time < $0.start+$0.duration }?.position
  }
+ func soundingDuration(at index: Int) -> Double {
+  guard events.indices.contains(index), events[index].midi != nil else { return 0 }
+  let event = events[index]
+  guard articulation == .legato else { return event.duration*0.9 }
+  // Connect neighboring notes with a short overlapping release. Never carry
+  // a note into a printed rest or beyond the selected passage.
+  let hasNextNote = index+1 < events.count && events[index+1].midi != nil
+  return event.duration + (hasNextNote ? min(0.03,events[index+1].duration*0.1) : 0)
+ }
  // A small piano-like additive synthesizer. Output is generated in memory;
  // no recordings, downloaded samples, or saved audio files are used.
  func samples(rate: Double) -> [Float] {
   guard rate > 0 else { return [] }
   var output = [Float](repeating:0,count:Int(ceil(duration*rate)))
-  for event in events {
+  for (index,event) in events.enumerated() {
    if Task.isCancelled { return [] }
    guard let midi = event.midi else { continue }
    let first = Int((event.start*rate).rounded())
-   let count = min(output.count-first,Int(event.duration*rate))
+   let sounding = soundingDuration(at:index)
+   let count = min(output.count-first,Int(ceil(sounding*rate)))
    let frequency = 440*pow(2,Double(midi-69)/12)
-   let sounding = event.duration*0.9
    for frame in 0..<max(0,count) {
     if frame % 1024 == 0 && Task.isCancelled { return [] }
     let t = Double(frame)/rate
@@ -114,9 +142,10 @@ struct MelodyPlan: Sendable {
     let phase = 2*Double.pi*frequency*t
     let envelope = min(1,t/0.006)*exp(-2.1*t)*min(1,(sounding-t)/0.025)
     let tone = sin(phase)+0.35*sin(2*phase)+0.14*sin(3*phase)+0.06*sin(4*phase)
-    output[first+frame] = Float(0.19*envelope*tone)
+    output[first+frame] += Float(0.19*envelope*tone)
    }
   }
+  if !output.isEmpty { output[output.count-1] = 0 }
   return output
  }
 }

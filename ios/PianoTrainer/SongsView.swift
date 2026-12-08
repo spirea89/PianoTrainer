@@ -18,10 +18,10 @@ import AVFoundation
   }
  }
  deinit { if let interruption { NotificationCenter.default.removeObserver(interruption) } }
- func play(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double, repeats: Bool) async {
+ func play(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double, repeats: Bool, articulation: PlaybackArticulation = .nonLegato) async {
   stop(); error = nil
   let id = generation, rate = 44100.0
-  let plan = MelodyPlan(song:song,selection:selection,bpm:bpm)
+  let plan = MelodyPlan(song:song,selection:selection,bpm:bpm,articulation:articulation)
   guard plan.duration > 0 else { return }
   isPreparing = true
   let task = Task.detached(priority:.userInitiated) { plan.samples(rate:rate) }
@@ -85,6 +85,9 @@ struct SongsView: View {
  @State private var selectionBeforeMark: ClosedRange<Int>?
  @State private var repeats = false
  @State private var bpm = 90.0
+ @State private var articulation: PlaybackArticulation = .legato
+ @State private var followRequest = UUID()
+ @State private var markerMessage: String?
  @State private var requestingAudio = false
  @State private var operation = UUID()
  @State private var visible = false
@@ -99,31 +102,34 @@ struct SongsView: View {
      Text(song.title).font(.title2.bold())
      Text("Right-hand melody · G major · 3/4").font(.caption).foregroundStyle(.secondary)
      HStack {
-      Text(selection == nil ? "Full song" : "Notes \(range.lowerBound+1)–\(range.upperBound)").font(.headline)
+      Text(marking ? (firstMark == nil ? "Place start cut" : "Place end cut") : (selection == nil ? "Full song" : "Notes \(range.lowerBound+1)–\(range.upperBound)")).font(.headline)
       Spacer()
       Button(marking ? "Cancel marking" : "Mark passage",systemImage:"crop") {
        if marking { selection = selectionBeforeMark; marking = false }
-       else { selectionBeforeMark = selection; marking = true }
-       firstMark = nil; stopAndReset()
+       else { selectionBeforeMark = selection; selection = nil; marking = true }
+       firstMark = nil; markerMessage = nil; stopAndReset()
+       if !marking { followRequest = UUID() }
       }.buttonStyle(.bordered)
      }
      if selection != nil {
       Button("Use full song",systemImage:"arrow.up.left.and.arrow.down.right") {
-       selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; stopAndReset()
+       selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; markerMessage = nil; stopAndReset(); followRequest = UUID()
       }.font(.callout)
      }
      if marking {
-      Text(firstMark == nil ? "Tap the first note of your passage, then scroll and tap the last note." : "Now tap the last note. Tap the same note again to practice just that note.")
+      Text(firstMark == nil ? "Tap where your passage starts. Only the start line will appear." : "Start is set. Tap the last note to place the End line.")
        .font(.callout).foregroundStyle(.indigo)
      }
-     ContinuousSongStaff(song:song,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,marking:marking,onMark:mark)
+     if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
+     ContinuousSongStaff(song:song,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { player.stop() }
        else {
         stopAndReset()
-        let passage = selection, tempo = bpm, looping = repeats, id = operation
-        Task { guard visible && operation == id else { return }; await player.play(song:song,selection:passage,bpm:tempo,repeats:looping) }
+        let passage = selection, tempo = bpm, looping = repeats, style = articulation, id = operation
+        followRequest = UUID()
+        Task { guard visible && operation == id else { return }; await player.play(song:song,selection:passage,bpm:tempo,repeats:looping,articulation:style) }
        }
       }.buttonStyle(.bordered).disabled(marking || requestingAudio)
       Spacer()
@@ -144,8 +150,13 @@ struct SongsView: View {
       Text("Listen tempo: \(Int(bpm)) BPM").font(.caption).monospacedDigit()
      }
      Slider(value:$bpm,in:40...140,step:5).accessibilityLabel("Listening tempo")
+     Picker("Playback style",selection:$articulation) {
+      ForEach(PlaybackArticulation.allCases,id: \.self) { style in Text(style.rawValue).tag(style) }
+     }.pickerStyle(.segmented)
      if let error = player.error { Text(error).font(.callout).foregroundStyle(.red) }
-     if player.isPreparing {
+     if marking {
+      EmptyView()
+     } else if player.isPreparing {
       ProgressView("Preparing melody…")
      } else if player.isPlaying {
       Label("Listen to the melody, then tap Practice for your turn.",systemImage:"speaker.wave.2.fill").foregroundStyle(.indigo)
@@ -160,9 +171,11 @@ struct SongsView: View {
        }
       }.font(.headline)
      }
+     if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
      Text("\(practice.notesCompleted) of \(practice.range.count) notes completed\(practice.completedLoops > 0 && repeats ? " · Rounds: \(practice.completedLoops)" : "")").font(.caption).monospacedDigit()
-     Text("Mark a passage, then Listen or Practice. Repeat loops either mode; Use full song restores every note. Listening uses a synthesized piano-like tone.").font(.callout).foregroundStyle(.secondary)
+     }
+     Text("Tap start, then end. Drag the cut lines to adjust. Listen or Practice. Repeat loops either mode; Use full song restores every note. Listening uses a synthesized piano-like tone.").font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play one note at a time. Repeated notes need release or a fresh strike. Practice waits for you; Listen follows the printed note lengths and rests.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
@@ -175,14 +188,21 @@ struct SongsView: View {
   .onChange(of:audio.listening) { _, listening in if !listening && !requestingAudio { practice.pause() } }
   .onChange(of:repeats) { _, _ in stopAndReset() }
   .onChange(of:bpm) { _, _ in player.stop() }
+  .onChange(of:articulation) { _, _ in player.stop() }
   .onChange(of:scenePhase) { _, phase in
-   if phase == .background { selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; stopAndReset() }
+   if phase == .background { selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; markerMessage = nil; stopAndReset() }
   }
   .onAppear {
    visible = true
    #if DEBUG
    if CommandLine.arguments.contains("--preview-song-passage") {
-    selection = 3...10; repeats = true; stopAndReset()
+    selection = 3...10; repeats = true; stopAndReset(); followRequest = UUID()
+   }
+   if CommandLine.arguments.contains("--preview-song-start-cut") {
+    selection = nil; marking = true; firstMark = 1; stopAndReset()
+   }
+   if CommandLine.arguments.contains("--preview-song-cut-lines") {
+    selection = 1...1; marking = false; firstMark = nil; stopAndReset(); followRequest = UUID()
    }
    if CommandLine.arguments.contains("--verify-song-playback") {
     Task {
@@ -191,7 +211,7 @@ struct SongsView: View {
      print("PLAYBACK CHECK loop=\(player.isPlaying) micOff=\(!audio.listening) error=\(player.error ?? "none")")
      player.stop()
      print("PLAYBACK CHECK stopped=\(!player.isPlaying && !player.isPreparing)")
-     await player.play(song:song,selection:0...0,bpm:120,repeats:false)
+     await player.play(song:song,selection:0...0,bpm:120,repeats:false,articulation:.legato)
      try? await Task.sleep(for:.milliseconds(1200))
      print("PLAYBACK CHECK finished=\(!player.isPlaying && !player.isPreparing) error=\(player.error ?? "none")")
      player.stop()
@@ -219,9 +239,26 @@ struct SongsView: View {
  private func mark(_ index: Int) {
   guard marking else { return }
   if let first = firstMark {
-   selection = min(first,index)...max(first,index); firstMark = nil; marking = false
-  } else { firstMark = index; selection = index...index }
-  stopAndReset()
+   guard index >= first else { markerMessage = "Place the end at or after the start line."; return }
+   selection = first...index; firstMark = nil; marking = false; markerMessage = nil
+   stopAndReset(); followRequest = UUID()
+  } else {
+   // First tap is only a pending start cut, never a selected one-note area.
+   firstMark = index; markerMessage = nil
+  }
+ }
+ private func moveStart(_ boundary: Int) {
+  if let selection {
+   let moved = SongPassage.movingStart(selection,to:boundary,count:song.playback.count)
+   guard moved != selection else { return }
+   self.selection = moved; stopAndReset()
+  } else if firstMark != nil { firstMark = min(song.playback.count-1,max(0,boundary)) }
+ }
+ private func moveEnd(_ boundary: Int) {
+  guard let selection else { return }
+  let moved = SongPassage.movingEnd(selection,to:boundary,count:song.playback.count)
+  guard moved != selection else { return }
+  self.selection = moved; stopAndReset()
  }
  private func stopAndReset() {
   operation = UUID(); requestingAudio = false; player.stop(); audio.stop()
@@ -231,9 +268,10 @@ struct SongsView: View {
   let hadSound = hearing
   stopAndReset(); requestingAudio = true
   practice.start(selection:selection,repeatPassage:repeats)
+  followRequest = UUID()
   beginListening(afterSound:hadSound)
  }
- private func resume() { requestingAudio = true; practice.resume(); beginListening(afterSound:false) }
+ private func resume() { requestingAudio = true; practice.resume(); followRequest = UUID(); beginListening(afterSound:false) }
  private func beginListening(afterSound: Bool) {
   let id = UUID(); operation = id
   Task {
@@ -293,8 +331,15 @@ private struct ContinuousSongStaff: View {
  let position: Int
  let wrong: Int?
  let selection: ClosedRange<Int>?
+ let pendingStart: Int?
  let marking: Bool
+ let following: Bool
+ let followRequest: UUID
  let onMark: (Int) -> Void
+ let onMoveStart: (Int) -> Void
+ let onMoveEnd: (Int) -> Void
+ let onEditBegan: () -> Void
+ @State private var draggingCut = false
  private let slot = 110.0
  private let header = 92.0
  private var bottom: Double { 136 - min(0, wrong.map { ScoreInk.y($0, bottom: 136) - 48 } ?? 0) }
@@ -317,14 +362,11 @@ private struct ContinuousSongStaff: View {
        for (index,note) in song.playback.enumerated() {
         let x = header + Double(index)*slot + 28
         let included = selection?.contains(index) ?? true
-        let active = index == position && included
-        if let selection, index == selection.lowerBound || index == selection.upperBound {
-         context.draw(Text(selection.lowerBound == selection.upperBound ? "A / B" : (index == selection.lowerBound ? "A" : "B")).font(.system(size:12,weight:.bold)).foregroundColor(.blue),at:CGPoint(x:x,y:bottom-95))
-        }
+        let active = index == position && included && !marking
         if active {
          context.fill(Path(roundedRect: CGRect(x:x-24,y:bottom-100,width:48,height:143), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
         }
-        ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: !included ? .secondary.opacity(0.35) : (index < position ? .green : (active ? .indigo : .primary)))
+        ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: !included ? .secondary.opacity(0.35) : (!marking && index < position ? .green : (active ? .indigo : .primary)))
         context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:bottom+32))
         context.draw(Text(Key(midi: note.midi).practiceName).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:bottom+50))
         if ends.contains(note.id) {
@@ -350,19 +392,59 @@ private struct ContinuousSongStaff: View {
        }
        Color.clear.frame(width: geometry.size.width*0.7)
       }
+      if let start = pendingStart ?? selection?.lowerBound {
+       cutHandle("Start",boundary:start,isStart:true)
+      }
+      if pendingStart == nil, let selection {
+       cutHandle("End",boundary:selection.upperBound+1,isStart:false)
+      }
      }.frame(width: header+Double(song.playback.count)*slot+geometry.size.width*0.7, height: height)
+      .coordinateSpace(name:"passageStaff")
     }
     .onAppear {
      if position == 0 { reader.scrollTo("song-start", anchor: .leading) }
      else { reader.scrollTo(min(position,song.playback.count-1), anchor: UnitPoint(x:0.25,y:0.5)) }
     }
     .onChange(of: position) { _, value in
+     guard following && !marking && !draggingCut else { return }
      withAnimation(.easeInOut(duration:0.22)) {
       if value == 0 { reader.scrollTo("song-start", anchor: .leading) }
       else { reader.scrollTo(min(value,song.playback.count-1), anchor: UnitPoint(x:0.25,y:0.5)) }
      }
     }
+    .onChange(of:followRequest) { _, _ in
+     withAnimation(.easeInOut(duration:0.22)) {
+      if position == 0 { reader.scrollTo("song-start",anchor:.leading) }
+      else { reader.scrollTo(min(position,song.playback.count-1),anchor:UnitPoint(x:0.25,y:0.5)) }
+     }
+    }
    }
   }.frame(height: height).background(.indigo.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+ }
+ private func cutHandle(_ title: String,boundary: Int,isStart: Bool) -> some View {
+  VStack(spacing:3) {
+   Text(title).font(.caption2.bold()).foregroundStyle(.blue)
+   Image(systemName:"arrow.left.and.right").font(.system(size:10,weight:.bold))
+    .foregroundStyle(.white).frame(width:24,height:24).background(.blue,in:Circle())
+   Rectangle().fill(.blue).frame(width:3)
+  }
+  .frame(width:44,height:height-16).contentShape(Rectangle())
+  .position(x:header+Double(boundary)*slot,y:height/2)
+  .highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("passageStaff"))
+   .onChanged { value in
+    if !draggingCut { draggingCut = true; onEditBegan() }
+    let snapped = Int(((value.location.x-header)/slot).rounded())
+    if isStart { onMoveStart(snapped) } else { onMoveEnd(snapped) }
+   }
+   .onEnded { _ in draggingCut = false })
+  .accessibilityElement(children:.ignore)
+  .accessibilityLabel("\(title) cut line")
+  .accessibilityValue(isStart ? "Before note \(boundary+1)" : "After note \(boundary)")
+  .accessibilityHint("Drag horizontally to move the cut one note at a time")
+  .accessibilityAdjustableAction { direction in
+   let moved = boundary + (direction == .increment ? 1 : -1)
+   onEditBegan()
+   if isStart { onMoveStart(moved) } else { onMoveEnd(moved) }
+  }
  }
 }
