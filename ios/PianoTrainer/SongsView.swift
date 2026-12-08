@@ -6,88 +6,51 @@ struct SongsView: View {
  @Environment(\.scenePhase) private var scenePhase
  private let song = PracticeSong.christmas
  @State private var practice = SongPractice(notes: PracticeSong.christmas.playback)
- @State private var showScore = true
  @State private var requestingAudio = false
  @State private var visible = false
+ @State private var showMicrophone = false
  var body: some View {
   NavigationStack {
-   ScrollViewReader { reader in
-    ScrollView {
-     VStack(alignment: .leading, spacing: 18) {
-      Text(song.title).font(.title.bold())
-      Text("Your first sheet · Right-hand melody").font(.subheadline).foregroundStyle(.secondary)
-      Text("G major · 3/4 · Opening section repeats once").font(.caption).foregroundStyle(.secondary)
-      HStack {
-       if practice.status == .playing {
-        Button("Pause", systemImage: "pause.fill") { practice.pause(); audio.stop() }
-       } else if practice.status == .paused {
-        Button("Resume", systemImage: "play.fill") { resume() }
-       } else {
-        Button(practice.status == .finished ? "Play again" : "Start song", systemImage: "play.fill") { start() }
-       }
+   ScrollView {
+    VStack(alignment: .leading, spacing: 16) {
+     Text(song.title).font(.title2.bold())
+     Text("Right-hand melody · G major · 3/4").font(.caption).foregroundStyle(.secondary)
+     HStack {
+      if practice.status == .playing {
+       Button("Pause", systemImage: "pause.fill") { practice.pause(); audio.stop() }
+      } else if practice.status == .paused {
+       Button("Resume", systemImage: "play.fill") { resume() }
+      } else {
+       Button(practice.status == .finished ? "Play again" : "Start song", systemImage: "play.fill") { start() }
+      }
+      Spacer()
+      if practice.status != .ready {
+       Button("Restart", systemImage: "arrow.counterclockwise") { start() }
+      }
+     }.buttonStyle(.borderedProminent).controlSize(.large).disabled(requestingAudio)
+     ContinuousSongStaff(song: song, position: practice.position, wrong: practice.wrongMidi)
+     if practice.status == .finished {
+      Label("Song complete! Well played!", systemImage: "star.fill").foregroundStyle(.green).font(.headline)
+     } else if let note = practice.current {
+      HStack(alignment: .top) {
+       Label("Play \(Key(midi: note.midi).practiceName)", systemImage: "music.note").foregroundStyle(.indigo)
        Spacer()
-       if practice.status != .ready {
-        Button("Restart", systemImage: "arrow.counterclockwise") { start() }
+       if let wrong = practice.wrongMidi {
+        Label("Heard \(Key(midi: wrong).practiceName)", systemImage: "xmark.circle.fill").foregroundStyle(.red)
        }
-      }.buttonStyle(.borderedProminent).controlSize(.large).disabled(requestingAudio)
-      if practice.status == .finished {
-       Label("Song complete! Well played!", systemImage: "star.fill").font(.title2.bold()).foregroundStyle(.green)
-      } else if let note = practice.current {
-       VStack(alignment: .leading, spacing: 8) {
-        Text(practice.status == .ready ? "First note" : "Play this note").font(.headline)
-        HStack(alignment: .top) {
-         VStack {
-          Text(Key(midi: note.midi).practiceName).font(.title2.bold()).foregroundStyle(.indigo)
-          Text("Expected").font(.caption)
-         }.frame(maxWidth: .infinity)
-         if let wrong = practice.wrongMidi {
-          VStack {
-           Text(Key(midi: wrong).practiceName).font(.title2.bold()).foregroundStyle(.red)
-           Label("Heard — try again", systemImage: "xmark.circle.fill").font(.caption).foregroundStyle(.red)
-          }.frame(maxWidth: .infinity)
-         }
-        }
-        NoteComparison(expected: note.midi, wrong: practice.wrongMidi).frame(height: 180)
-        Text(practice.waitingForRelease ? "Release the key, then play the highlighted note." : "Play the highlighted note. A wrong note will not move the song forward.")
-         .font(.callout).foregroundStyle(.secondary)
-       }.padding().background(.indigo.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
-      }
-      ProgressView(value: Double(practice.position), total: Double(song.playback.count))
-      Text("\(practice.position) of \(song.playback.count) notes completed\(practice.position >= 30 && practice.position < 60 ? " · Repeat of opening" : "")").font(.caption).monospacedDigit()
-      ListenView(showsButton: false)
-      Text("Practice one hand and one note at a time. Release between notes, including repeats. This mode waits for you; rhythm and printed rests are not timed.").font(.caption).foregroundStyle(.secondary)
-      DisclosureGroup("Recreated melody score", isExpanded: $showScore) {
-       VStack(spacing: 16) {
-        ForEach(song.measures) { measure in
-         VStack(alignment: .leading, spacing: 4) {
-          HStack {
-           Text(measure.id == 0 ? "Pickup" : "Bar \(measure.id)").font(.caption.bold())
-           Spacer()
-           if measure.id == 8 { Text("Repeat opening once ↩").font(.caption) }
-          }.foregroundStyle(.secondary)
-          MeasureView(measure: measure, activeID: practice.current?.id, completed: practice.status == .finished)
-           .frame(height: 165)
-         }.padding(10).background(Color.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-          .id(measure.id)
-        }
-       }.padding(.top)
-      }
-      Text("Manually transcribed from your photo for this first song. The left-hand accompaniment and automatic photo recognition are not included yet.").font(.caption).foregroundStyle(.secondary)
-     }.padding().padding(.bottom, 30)
-    }
-    .toolbar {
-     if let note = practice.current, showScore {
-      Button("Find note", systemImage: "scope") {
-       if let measure = song.measures.first(where: { $0.notes.contains { $0.id == note.id } }) {
-        withAnimation { reader.scrollTo(measure.id, anchor: .center) }
-       }
-      }
+      }.font(.headline)
      }
-    }
+     ProgressView(value: Double(practice.position), total: Double(song.playback.count))
+     Text("\(practice.position) of \(song.playback.count) notes completed\(practice.position >= 30 && practice.position < 60 ? " · Opening repeat" : "")").font(.caption).monospacedDigit()
+     Text("Follow the highlighted note. The staff scrolls as you play. Wrong notes appear in red; they do not move the song forward.").font(.callout).foregroundStyle(.secondary)
+     DisclosureGroup("Microphone input", isExpanded: $showMicrophone) { ListenView(showsButton: false).padding(.top, 8) }
+     Text("Play one note at a time. For repeated notes, release or strike the key again. Rhythm and rests are not timed.").font(.caption).foregroundStyle(.secondary)
+    }.padding().padding(.bottom, 30)
    }.navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
   }
   .onChange(of: audio.frame) { _, _ in
-   if practice.hear(audio.hz, quiet: audio.quiet, tuning: session.tuning), practice.status == .finished { audio.stop() }
+   guard visible else { return }
+   if practice.hear(audio.hz, quiet: audio.quiet, tuning: session.tuning, attack: audio.attack), practice.status == .finished { audio.stop() }
   }
   .onChange(of: audio.listening) { _, listening in if !listening && !requestingAudio { practice.pause() } }
   .onChange(of: scenePhase) { _, value in
@@ -96,27 +59,33 @@ struct SongsView: View {
   .onAppear {
    visible = true
    #if DEBUG
-   if CommandLine.arguments.contains("--preview-wrong-song-note") {
+   if CommandLine.arguments.contains("--preview-song-progress") {
     practice.start()
-    for _ in 0..<3 { practice.hear(Key(midi: 64).hz, quiet: false, tuning: [:]) }
+    for _ in 0..<34 {
+     if let note = practice.current {
+      practice.hear(nil, quiet: true, tuning: [:])
+      for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi: note.midi).hz, quiet: false, tuning: [:]) }
+     }
+    }
+   }
+   if CommandLine.arguments.contains("--preview-wrong-song-note") {
+    if practice.status == .ready { practice.start() }
+    practice.hear(nil, quiet: true, tuning: [:])
+    let wrong = (practice.current?.midi ?? 62) + 2
+    for _ in 0..<3 { practice.hear(Key(midi: wrong).hz, quiet: false, tuning: [:]) }
    }
    #endif
   }
   .onDisappear { visible = false; practice.pause(); audio.stop() }
  }
  private func start() {
-  requestingAudio = true; audio.stop(); practice.start()
-  beginListening()
+  requestingAudio = true; audio.stop(); practice.start(); beginListening()
  }
- private func resume() {
-  requestingAudio = true; practice.resume()
-  beginListening()
- }
+ private func resume() { requestingAudio = true; practice.resume(); beginListening() }
  private func beginListening() {
   Task {
    guard visible else { requestingAudio = false; return }
-   await audio.start()
-   requestingAudio = false
+   await audio.start(); requestingAudio = false
    if !audio.listening { practice.pause() }
   }
  }
@@ -163,51 +132,66 @@ private enum ScoreInk {
  }
 }
 
-private struct MeasureView: View {
- let measure: SheetMeasure
- let activeID: Int?
- let completed: Bool
- var body: some View {
-  Canvas { context, size in
-   let bottom = 106.0
-   ScoreInk.staff(context, width: size.width, bottom: bottom)
-   let available = size.width - 100
-   let slots = Double(measure.notes.count + (measure.rest > 0 ? 1 : 0))
-   for (index,note) in measure.notes.enumerated() {
-    let x = 82 + available * (Double(index)+0.4) / max(1,slots)
-    let active = note.id == activeID
-    if active { context.fill(Path(roundedRect: CGRect(x:x-20,y:25,width:40,height:116), cornerRadius: 8), with: .color(.orange.opacity(0.2))) }
-    ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: active ? .indigo : (completed ? .green : .primary))
-    context.draw(Text(note.syllable).font(.system(size: 11)), at: CGPoint(x:x,y:133))
-    context.draw(Text(Key(midi: note.midi).solfege).font(.system(size: 10)).foregroundColor(.secondary), at: CGPoint(x:x,y:151))
-   }
-   if measure.rest > 0 {
-    context.draw(Text("𝄽").font(.system(size: 30)), at: CGPoint(x:size.width-28,y:bottom-30))
-   }
-   var end = Path(); end.move(to: CGPoint(x:size.width-8,y:bottom-60)); end.addLine(to: CGPoint(x:size.width-8,y:bottom))
-   context.stroke(end, with: .color(.primary), lineWidth: measure.id == 8 || measure.id == 17 ? 3 : 1)
-  }
-  .accessibilityLabel(measure.notes.map { Key(midi: $0.midi).practiceName }.joined(separator: ", "))
- }
-}
-private struct NoteComparison: View {
- let expected: Int
+private struct ContinuousSongStaff: View {
+ let song: PracticeSong
+ let position: Int
  let wrong: Int?
+ private let slot = 110.0
+ private let header = 92.0
+ private var bottom: Double { 136 - min(0, wrong.map { ScoreInk.y($0, bottom: 136) - 48 } ?? 0) }
+ private var height: Double { max(220, wrong.map { ScoreInk.y($0, bottom: bottom) + 45 } ?? 220) }
  var body: some View {
-  Canvas { original, size in
-   let bottom = 120.0
-   let ys = [ScoreInk.y(expected, bottom: bottom)] + (wrong.map { [ScoreInk.y($0, bottom: bottom)] } ?? [])
-   let top = min(0, (ys.min() ?? 0) - 45)
-   let end = max(175, (ys.max() ?? 0) + 25)
-   let scale = min(1, size.height / (end-top))
-   var context = original
-   context.translateBy(x: 0, y: -top*scale)
-   context.scaleBy(x: 1, y: scale)
-   ScoreInk.staff(context, width: size.width, bottom: bottom)
-   ScoreInk.note(context, midi: expected, x: size.width*(wrong == nil ? 0.55 : 0.42), bottom: bottom, beats: 1, color: .indigo)
-   if let wrong {
-    ScoreInk.note(context, midi: wrong, x: size.width*0.78, bottom: bottom, beats: 1, color: .red, forceAccidental: true)
+  GeometryReader { geometry in
+   ScrollViewReader { reader in
+    ScrollView(.horizontal) {
+     ZStack(alignment: .topLeading) {
+      Canvas { context, size in
+       ScoreInk.staff(context, width: size.width, bottom: bottom)
+       context.draw(Text("3\n4").font(.system(size: 19, weight: .semibold)), at: CGPoint(x:76,y:bottom-30))
+       let ends = Set(song.measures.compactMap { $0.notes.last?.id })
+       let rests = Set(song.measures.filter { $0.rest > 0 }.compactMap { $0.notes.last?.id })
+       for (index,note) in song.playback.enumerated() {
+        let x = header + Double(index)*slot + 28
+        let active = index == position
+        if active {
+         context.fill(Path(roundedRect: CGRect(x:x-24,y:bottom-100,width:48,height:143), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
+        }
+        ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: index < position ? .green : (active ? .indigo : .primary))
+        context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:bottom+32))
+        context.draw(Text(Key(midi: note.midi).practiceName).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:bottom+50))
+        if ends.contains(note.id) {
+         var bar = Path(); bar.move(to: CGPoint(x:x+72,y:bottom-60)); bar.addLine(to: CGPoint(x:x+72,y:bottom))
+         context.stroke(bar, with: .color(.secondary), lineWidth: 1)
+        }
+        if rests.contains(note.id) {
+         context.draw(Text("𝄽").font(.system(size:28)), at: CGPoint(x:x+50,y:bottom-30))
+        }
+        if active, let wrong {
+         ScoreInk.note(context, midi: wrong, x: x+43, bottom: bottom, beats: 1, color: .red, forceAccidental: true)
+        }
+       }
+      }
+      HStack(spacing: 0) {
+       Color.clear.frame(width: header).id("song-start")
+       ForEach(song.playback.indices, id: \.self) { index in
+        Color.clear.frame(width: slot, height: height).id(index)
+         .accessibilityLabel("\(index+1): \(Key(midi: song.playback[index].midi).practiceName)\(index == position ? ", play this note" : "")")
+       }
+       Color.clear.frame(width: geometry.size.width*0.7)
+      }
+     }.frame(width: header+Double(song.playback.count)*slot+geometry.size.width*0.7, height: height)
+    }
+    .onAppear {
+     if position == 0 { reader.scrollTo("song-start", anchor: .leading) }
+     else { reader.scrollTo(min(position,song.playback.count-1), anchor: UnitPoint(x:0.25,y:0.5)) }
+    }
+    .onChange(of: position) { _, value in
+     withAnimation(.easeInOut(duration:0.22)) {
+      if value == 0 { reader.scrollTo("song-start", anchor: .leading) }
+      else { reader.scrollTo(min(value,song.playback.count-1), anchor: UnitPoint(x:0.25,y:0.5)) }
+     }
+    }
    }
-  }.accessibilityLabel("Expected \(Key(midi: expected).practiceName)\(wrong.map { ", heard \(Key(midi: $0).practiceName), incorrect" } ?? "")")
+  }.frame(height: height).background(.indigo.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
  }
 }

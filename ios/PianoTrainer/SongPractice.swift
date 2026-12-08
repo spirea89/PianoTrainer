@@ -14,8 +14,8 @@ struct SheetMeasure: Identifiable {
 struct PracticeSong {
  let title: String
  let measures: [SheetMeasure]
- // IDs refer to the displayed score, so returning to the repeat highlights
- // the original notes rather than duplicating the written sheet.
+ // Written note IDs identify the transcription; playback unfolds repeats.
+ // The scrolling staff uses playback indices to distinguish occurrences.
  let playback: [SheetNote]
  static let christmas: PracticeSong = {
   var nextID = 0
@@ -77,18 +77,23 @@ struct SongPractice {
  }
  mutating func resume() { if status == .paused { status = .playing } }
  // Returns true only when the expected note was accepted, never on a wrong
- // note or silence. The cursor moves immediately; the next note needs release.
- @discardableResult mutating func hear(_ hz: Double?, quiet: Bool, tuning: [Int: Double]) -> Bool {
+ // note or silence. Repeated notes need release or a fresh attack; a different
+ // matching note can follow directly without waiting for acoustic silence.
+ @discardableResult mutating func hear(_ hz: Double?, quiet: Bool, tuning: [Int: Double], attack: Bool = false) -> Bool {
   guard status == .playing, let expected = current else { return false }
   if quiet { waitingForRelease = false; stable = 0; candidate = nil; return false }
   guard let hz, hz.isFinite, hz > 0 else { stable = 0; candidate = nil; return false }
-  guard !waitingForRelease else { return false }
   func reference(_ midi: Int) -> Double { tuning[midi] ?? 440 * pow(2, Double(midi - 69) / 12) }
-  let correct = abs(1200 * log2(hz / reference(expected.midi))) < 45
+  let correct = abs(1200 * log2(hz / reference(expected.midi))) < Recognition.cents
+  if waitingForRelease {
+   let previous = position > 0 ? notes[position-1].midi : expected.midi
+   if attack || (correct && previous != expected.midi) { waitingForRelease = false }
+   else { return false }
+  }
   let heard = correct ? expected.midi : (21...108).min { abs(log2(hz / reference($0))) < abs(log2(hz / reference($1))) }!
   if candidate == heard && candidateMatches == correct { stable += 1 }
   else { candidate = heard; candidateMatches = correct; stable = 1 }
-  guard stable >= 3 else { return false }
+  guard stable >= Recognition.matchingFrames else { return false }
   if !correct { wrongMidi = heard; return false }
   position += 1; wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
   if position == notes.count { status = .finished }

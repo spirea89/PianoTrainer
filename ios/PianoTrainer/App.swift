@@ -25,6 +25,7 @@ struct Key: Identifiable, Equatable {
  @Published var hz: Double?
  @Published var frame = 0
  @Published var quiet = true
+ @Published var attack = false
  @Published var inputDB = -80.0
  @Published var receivedAudio = false
  @Published var inputName = ""
@@ -58,7 +59,9 @@ struct Key: Identifiable, Equatable {
    guard format.sampleRate > 0 else { stop(); message = "No microphone input available."; return }
    let queue = analysis
    var window = PitchWindow()
-   input.installTap(onBus: 0, bufferSize: 8192, format: format) { [weak self] buffer, _ in
+   var onset = NoteAttack()
+   var pendingAttack = false
+   input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
     guard let channel = buffer.floatChannelData?[0] else { return }
     let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
     let rate = buffer.format.sampleRate
@@ -69,11 +72,14 @@ struct Key: Identifiable, Equatable {
      guard let self, self.token == id, self.listening else { return }
      self.inputDB = Pitch.decibels(rms); self.receivedAudio = true
     }
-    guard queue.operationCount == 0 else { return }
     queue.addOperation {
+    pendingAttack = onset.update(rms: rms, duration: Double(samples.count)/rate) || pendingAttack
     guard let samples = window.append(samples, rate: rate) else { return }
+    guard queue.operationCount <= 1 else { return }
     let value = Pitch.detect(samples, rate: rate)
-    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = Pitch.rms(samples) < 0.008; self.frame += 1 }
+    let freshAttack = pendingAttack && value != nil
+    if freshAttack || rms < Recognition.minimumRMS { pendingAttack = false }
+    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = rms < Recognition.minimumRMS; self.attack = freshAttack; self.frame += 1 }
     }
    }
    try e.start(); listening = true; message = "Listening. Play one key, then release it."
@@ -82,7 +88,7 @@ struct Key: Identifiable, Equatable {
  func stop() {
   token = UUID(); starting = false
   engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
-  listening = false; hz = nil; inputDB = -80; receivedAudio = false; quiet = true
+  listening = false; hz = nil; inputDB = -80; receivedAudio = false; quiet = true; attack = false
   try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
  }
 }
@@ -160,7 +166,7 @@ struct ListenView: View {
   if !audio.listening { return showsButton ? "Microphone is off. Tap Start listening." : "Microphone is off. Start or resume the song." }
   if !audio.receivedAudio { return "Waiting for microphone audio… If this persists, stop and start listening again." }
   if audio.hz != nil { return "Note detected — the microphone is working." }
-  if audio.inputDB < -42 { return "Input is quiet. Move the iPhone closer to the piano." }
+  if audio.inputDB < Pitch.decibels(Recognition.minimumRMS) { return "Input is quiet. Move the iPhone closer to the piano." }
   return "Sound is reaching the microphone. Play one clear piano note and let it ring."
  }
 }
@@ -235,13 +241,17 @@ struct CalibrationView: View {
   }.onChange(of: audio.frame) { _, _ in
    let hz = audio.hz
    guard active && visible else { return }
+   guard !audio.quiet else { readings = []; release = false; return }
    guard let hz else { readings = []; if audio.quiet { release = false }; return }
-   guard !release else { feedback = "Release the key before continuing."; return }
+   if release {
+    if audio.attack || abs(1200*log2(hz/target.hz)) < 80 { release = false }
+    else { feedback = "Press the next highlighted key."; return }
+   }
    guard abs(1200*log2(hz/target.hz)) < 80 else { readings = []; feedback = "Try the highlighted key: \(target.practiceName)."; return }
    readings.append(hz)
-   if readings.count >= 4 {
-    let values = Array(readings.suffix(4)), mean = readings.suffix(4).reduce(0,+)/4
-    guard values.allSatisfy({ abs(1200*log2($0/mean)) < 20 }) else { return }
+   if readings.count >= 3 {
+    let values = Array(readings.suffix(3)), mean = readings.suffix(3).reduce(0,+)/3
+    guard values.allSatisfy({ abs(1200*log2($0/mean)) < 35 }) else { return }
     session.tuning[target.midi] = mean; advance()
    }
   }.onAppear { visible = true }
@@ -259,7 +269,8 @@ struct GameView: View {
  @State private var target = Key(midi: 60)
  @State private var visible = false
  @State private var stable = 0
- @State private var correct = false
+ @State private var waitingForAttack = false
+ @State private var acceptedMidi: Int?
  @State private var feedback = "Play the note on the staff."
  var body: some View {
   NavigationStack {
@@ -269,29 +280,34 @@ struct GameView: View {
      Text("Round stars: \(session.stars)").font(.title3)
      Staff(key: target).frame(height: 220)
      Text("\(target.solfege) · \(target.name)").font(.largeTitle.bold())
-     Text(feedback).foregroundStyle(correct ? .green : .indigo)
+     Text(feedback).foregroundStyle(.indigo)
      ListenView().disabled(!session.keys.contains { !$0.black && (60...79).contains($0.midi) })
      Button("Next note") { next() }.buttonStyle(.bordered)
-     Text("Release each key before the next answer. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
+     Text("Play the next displayed note when you see it. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
     }.padding()
    }.navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
-  }.onAppear { visible = true; next() }
+  }.onAppear { visible = true; waitingForAttack = false; next() }
    .onChange(of: audio.frame) { _, _ in
    guard visible else { return }
    let hz = audio.hz
-    guard let hz else { stable = 0; if correct && audio.quiet { next() }; return }
-    guard !correct else { return }
-    if abs(1200*log2(hz/(session.tuning[target.midi] ?? target.hz))) < 45 {
+    if audio.quiet { stable = 0; waitingForAttack = false; return }
+    guard let hz else { stable = 0; return }
+    let matches = abs(1200*log2(hz/(session.tuning[target.midi] ?? target.hz))) < Recognition.cents
+    if waitingForAttack {
+     if audio.attack || (matches && acceptedMidi != target.midi) { waitingForAttack = false }
+     else { return }
+    }
+    if matches {
      stable += 1
-     if stable >= 3 { correct = true; session.stars += 1; feedback = "Great job! Release for the next note. ⭐" }
+     if stable >= Recognition.matchingFrames { acceptedMidi = target.midi; session.stars += 1; next(); waitingForAttack = true; feedback = "Great job! Play the next note. ⭐" }
     } else { stable = 0; feedback = "Try again — play \(target.practiceName)." }
-   }.onDisappear { visible = false; audio.stop(); stable = 0; correct = false }
+   }.onDisappear { visible = false; audio.stop(); stable = 0 }
  }
  func next() {
   // Initial game uses the treble range that fits this staff renderer.
   let pool = session.keys.filter { !$0.black && (60...79).contains($0.midi) }
   target = pool.filter { $0 != target }.randomElement() ?? pool.first ?? Key(midi: 60)
-  stable = 0; correct = false; feedback = pool.isEmpty ? "Choose a calibration range including middle C (C4) to G5 for this game." : "Play the note on the staff."
+  stable = 0; feedback = pool.isEmpty ? "Choose a calibration range including middle C (C4) to G5 for this game." : "Play the note on the staff."
  }
 }
 struct Staff: View {
