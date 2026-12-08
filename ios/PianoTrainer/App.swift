@@ -105,25 +105,30 @@ struct Key: Identifiable, Equatable {
 struct RootView: View {
  @EnvironmentObject var audio: Listener
  @State private var tab = 0
+ init() {
+  #if DEBUG
+  _tab = State(initialValue: CommandLine.arguments.contains("--preview-songs") ? 1 : 0)
+  #endif
+ }
  var body: some View {
   TabView(selection: $tab) {
    GameView().tabItem { Label("Games", systemImage: "music.note") }.tag(0)
-   NavigationStack {
-    ContentUnavailableView("Songs are coming next", systemImage: "music.note.list", description: Text("Sheet photo recognition is planned. For now, calibrate your piano and play Find the Note. Songs will stay in memory for the session."))
-     .navigationTitle("Songs")
-   }.tabItem { Label("Songs", systemImage: "music.note.list") }.tag(1)
+   SongsView().tabItem { Label("Songs", systemImage: "music.note.list") }.tag(1)
    CalibrationView().tabItem { Label("Calibration", systemImage: "pianokeys") }.tag(2)
   }.tint(.indigo).onChange(of: tab) { _, _ in audio.stop() }
  }
 }
 struct ListenView: View {
+ var showsButton = true
  @EnvironmentObject var audio: Listener
  var body: some View {
   VStack(spacing: 12) {
    Text(audio.message).font(.callout).foregroundStyle(.secondary)
+   if showsButton {
    Button(audio.listening ? "Stop listening" : "Start listening") {
     if audio.listening { audio.stop() } else { Task { await audio.start() } }
    }.buttonStyle(.borderedProminent).controlSize(.large)
+   }
    VStack(alignment: .leading, spacing: 8) {
     HStack {
      Label("Microphone input", systemImage: audio.listening ? "mic.fill" : "mic.slash")
@@ -152,7 +157,7 @@ struct ListenView: View {
   }
  }
  private var inputStatus: String {
-  if !audio.listening { return "Microphone is off. Tap Start listening." }
+  if !audio.listening { return showsButton ? "Microphone is off. Tap Start listening." : "Microphone is off. Start or resume the song." }
   if !audio.receivedAudio { return "Waiting for microphone audio… If this persists, stop and start listening again." }
   if audio.hz != nil { return "Note detected — the microphone is working." }
   if audio.inputDB < -42 { return "Input is quiet. Move the iPhone closer to the piano." }
@@ -186,6 +191,7 @@ struct CalibrationView: View {
  @EnvironmentObject var audio: Listener
  @State private var octaves = 3
  @State private var active = false
+ @State private var visible = false
  @State private var index = 0
  @State private var readings: [Double] = []
  @State private var release = false
@@ -228,7 +234,7 @@ struct CalibrationView: View {
    }.navigationTitle("Calibration").navigationBarTitleDisplayMode(.inline)
   }.onChange(of: audio.frame) { _, _ in
    let hz = audio.hz
-   guard active else { return }
+   guard active && visible else { return }
    guard let hz else { readings = []; if audio.quiet { release = false }; return }
    guard !release else { feedback = "Release the key before continuing."; return }
    guard abs(1200*log2(hz/target.hz)) < 80 else { readings = []; feedback = "Try the highlighted key: \(target.practiceName)."; return }
@@ -238,7 +244,8 @@ struct CalibrationView: View {
     guard values.allSatisfy({ abs(1200*log2($0/mean)) < 20 }) else { return }
     session.tuning[target.midi] = mean; advance()
    }
-  }.onDisappear { audio.stop(); readings = []; release = true }
+  }.onAppear { visible = true }
+  .onDisappear { visible = false; audio.stop(); readings = []; release = true }
  }
  func advance() {
   readings = []; release = true
@@ -250,6 +257,7 @@ struct GameView: View {
  @EnvironmentObject var session: Session
  @EnvironmentObject var audio: Listener
  @State private var target = Key(midi: 60)
+ @State private var visible = false
  @State private var stable = 0
  @State private var correct = false
  @State private var feedback = "Play the note on the staff."
@@ -267,8 +275,9 @@ struct GameView: View {
      Text("Release each key before the next answer. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
     }.padding()
    }.navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
-  }.onAppear { next() }
+  }.onAppear { visible = true; next() }
    .onChange(of: audio.frame) { _, _ in
+   guard visible else { return }
    let hz = audio.hz
     guard let hz else { stable = 0; if correct && audio.quiet { next() }; return }
     guard !correct else { return }
@@ -276,7 +285,7 @@ struct GameView: View {
      stable += 1
      if stable >= 3 { correct = true; session.stars += 1; feedback = "Great job! Release for the next note. ⭐" }
     } else { stable = 0; feedback = "Try again — play \(target.practiceName)." }
-   }.onDisappear { audio.stop(); stable = 0; correct = false }
+   }.onDisappear { visible = false; audio.stop(); stable = 0; correct = false }
  }
  func next() {
   // Initial game uses the treble range that fits this staff renderer.

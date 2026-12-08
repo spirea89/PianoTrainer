@@ -6,7 +6,7 @@ Live app: https://spirea89.github.io/PianoTrainer/
 
 ## iOS development
 
-The separate `codex/ios` branch starts the native iOS work. See [the iOS development brief](ios/README.md) for the privacy requirements, guided piano calibration, practice games, and sheet-music recognition roadmap. The first native prototype includes guided calibration and Find the Note; sheet-photo recognition is planned.
+The separate `codex/ios` branch starts the native iOS work. See [the iOS development brief](ios/README.md) for the privacy requirements, guided piano calibration, practice games, and sheet-music recognition roadmap. The native prototype includes guided calibration, Find the Note, and song practice with a recreated right-hand melody of We Wish You a Merry Christmas from the supplied photo. Automatic sheet-photo recognition is planned.
 
 ## Features
 

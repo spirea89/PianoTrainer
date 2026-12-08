@@ -1,6 +1,6 @@
 # PianoTrainer for iOS
 
-Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented. Songs is an explicitly labeled placeholder; photo recognition is not implemented.
+Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented. Songs includes a manually transcribed right-hand melody of We Wish You a Merry Christmas from the supplied sheet photo. Automatic photo recognition is not implemented.
 
 ## Build and run
 
@@ -15,13 +15,23 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project ios
 Pitch checks (run from repository root):
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/PianoTrainer/Pitch.swift ios/Tests/main.swift -o /tmp/piano-pitch-tests
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/PianoTrainer/Pitch.swift ios/PianoTrainer/SongPractice.swift ios/Tests/main.swift -o /tmp/piano-pitch-tests
 /tmp/piano-pitch-tests
 ```
 
-The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Release is detected through silence; repeated notes without silence and polyphony are not supported. Data clears when the app backgrounds or the session is cleared. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, and photo recognition remain future milestones. Physical-piano validation is still required.
+The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Release is detected through silence; repeated notes without silence and polyphony are not supported. Data clears when the app backgrounds or the session is cleared. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, left-hand accompaniment, and photo recognition remain future milestones. Physical-piano validation is still required.
 
 Both practice and active calibration include a live microphone bar, input level in dB relative to digital full scale (not environmental sound-pressure level), active input name, and a status distinguishing no audio callbacks, quiet input, audible sound without a recognized pitch, and a detected note. Tap Start listening to enable it. The meter works independently of pitch recognition. Short audio callbacks accumulate into an 8,192-sample pitch window; the meter updates immediately without waiting for that window. The permission prompt no longer cancels a pending microphone start when the app temporarily becomes inactive.
+
+## First song
+
+The Songs tab recreates the supplied sheet's right-hand melody in G major and 3/4: 54 written notes across 18 bars including two pickup bars. The opening repeat makes 84 played notes. The score includes note lengths, lyrics, solfege labels, the key signature, and printed rests. It is a manually transcribed built-in score; the photo itself is not copied into the app or repository.
+
+Start song selects the first note and requests the microphone. Three stable matching observations advance immediately to the next note; a release is required before accepting the next answer. Three stable wrong observations show the heard note in red beside the expected note, without advancing. Matching uses calibration when available. Pause/resume preserves position in memory; Restart begins at the first note. Finishing stops the microphone. Leaving Songs pauses playback; entering the background resets song progress. Hidden Games and Calibration screens ignore audio intended for Songs.
+
+This first mode follows only the right-hand melody. Play one note at a time; rhythm, rests, and left-hand accompaniment are not graded. The complete melody is available below the practice panel, with the current written note highlighted; Find note scrolls to its measure. The opening repeat highlights the same written measures on the second pass. Photos taken inside the app and general notation recognition remain future work.
+
+Debug-only launch arguments `--preview-songs --preview-wrong-song-note` open the Songs screen with simulated wrong-note feedback for layout inspection. They do not start audio capture and have no effect in release builds.
 
 ## Product
 
