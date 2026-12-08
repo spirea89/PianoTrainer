@@ -1,6 +1,25 @@
 # PianoTrainer for iOS
 
-Status: development brief on `codex/ios`. No iOS app target has been implemented yet.
+Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented. Songs is an explicitly labeled placeholder; photo recognition is not implemented.
+
+## Build and run
+
+Open `ios/PianoTrainer.xcodeproj` in Xcode, select the PianoTrainer scheme and an iPhone/iPad simulator, then Run. For a physical device, select your development team under Signing & Capabilities and connect your iPhone. Accept microphone permission when starting calibration or practice.
+
+Command-line build:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project ios/PianoTrainer.xcodeproj -scheme PianoTrainer -sdk iphonesimulator -configuration Debug -derivedDataPath /tmp/PianoTrainerDerived CODE_SIGNING_ALLOWED=NO build
+```
+
+Pitch checks (run from repository root):
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/PianoTrainer/Pitch.swift ios/Tests/main.swift -o /tmp/piano-pitch-tests
+/tmp/piano-pitch-tests
+```
+
+The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Release is detected through silence; repeated notes without silence and polyphony are not supported. Data clears when the app backgrounds or the session is cleared. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, and photo recognition remain future milestones. Physical-piano validation is still required.
 
 ## Product
 
@@ -77,4 +96,4 @@ Reuse the web app's behavior and solfege conventions as references. Keep iOS cod
 
 The repository was reviewed at main commit `d28bb1f`. It is a dependency-free browser app, with Supabase loaded from a CDN and a GitHub Pages deployment restricted to `main` pushes. Its detector uses autocorrelation and frame-based acceptance; it has no calibration, sheet recognition, or native app target.
 
-Swift command-line tools are installed on this machine, but `xcodebuild` currently reports that full Xcode is not selected/available. Install/select full Xcode before creating and validating the iOS app target. Physical-device testing also needs signing configured in Xcode.
+Xcode 27.2 is installed. Commands use an explicit `DEVELOPER_DIR` because the system default still points to standalone command-line tools. Physical-device testing needs signing configured in Xcode.

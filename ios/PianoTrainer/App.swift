@@ -1,0 +1,262 @@
+import SwiftUI
+import AVFoundation
+
+struct Key: Identifiable, Equatable {
+ let midi: Int
+ var id: Int { midi }
+ var name: String { ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi % 12] + "\(midi / 12 - 1)" }
+ var hz: Double { 440 * pow(2, Double(midi - 69) / 12) }
+ var black: Bool { [1,3,6,8,10].contains(midi % 12) }
+}
+
+@MainActor final class Session: ObservableObject {
+ @Published var low = 48
+ @Published var high = 84
+ @Published var tuning: [Int: Double] = [:]
+ @Published var stars = 0
+ var keys: [Key] { (low...max(low,high)).map { Key(midi: $0) } }
+ func clear() { tuning = [:]; stars = 0 }
+}
+
+
+@MainActor final class Listener: ObservableObject {
+ @Published var hz: Double?
+ @Published var frame = 0
+ @Published var quiet = true
+ @Published var listening = false
+ @Published var message = "Play one key at a time, then release it."
+ private var engine: AVAudioEngine?
+ private var token = UUID()
+ private var starting = false
+ private let analysis: OperationQueue = { let q = OperationQueue(); q.maxConcurrentOperationCount = 1; q.qualityOfService = .userInitiated; return q }()
+ private var observer: NSObjectProtocol?
+ init() {
+  observer = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in
+   Task { @MainActor in self?.stop(); self?.message = "Audio interrupted. Start listening to resume." }
+  }
+ }
+ func start() async {
+  guard !listening && !starting else { return }
+  starting = true; let id = UUID(); token = id
+  let allowed = await AVAudioApplication.requestRecordPermission()
+  guard token == id else { return }
+  starting = false
+  guard allowed else { message = "Enable microphone access in Settings → Privacy & Security → Microphone."; return }
+  do {
+   let session = AVAudioSession.sharedInstance()
+   try session.setCategory(.record, mode: .measurement)
+   try session.setActive(true)
+   let e = AVAudioEngine(); engine = e
+   let input = e.inputNode, format = e.inputNode.outputFormat(forBus: 0)
+   guard format.sampleRate > 0 else { stop(); message = "No microphone input available."; return }
+   let queue = analysis
+   input.installTap(onBus: 0, bufferSize: 8192, format: format) { [weak self] buffer, _ in
+    guard let channel = buffer.floatChannelData?[0] else { return }
+    let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+    let rate = buffer.format.sampleRate
+    guard queue.operationCount == 0 else { return }
+    queue.addOperation {
+    let value = Pitch.detect(samples, rate: rate)
+    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = sqrt(samples.reduce(0.0) { $0 + Double($1)*Double($1) } / Double(max(1,samples.count))) < 0.008; self.frame += 1 }
+    }
+   }
+   try e.start(); listening = true; message = "Listening. Play one key, then release it."
+  } catch { stop(); message = "Microphone could not start: \(error.localizedDescription)" }
+ }
+ func stop() {
+  token = UUID(); starting = false
+  engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
+  listening = false; hz = nil
+  try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+ }
+}
+
+@main struct PianoTrainerApp: App {
+ @StateObject private var session = Session()
+ @StateObject private var audio = Listener()
+ @Environment(\.scenePhase) private var phase
+ var body: some Scene {
+  WindowGroup {
+   RootView().environmentObject(session).environmentObject(audio)
+    .onChange(of: phase) { _, value in
+     if value != .active { audio.stop() }
+     if value == .background { session.clear() }
+    }
+  }
+ }
+}
+struct RootView: View {
+ @EnvironmentObject var audio: Listener
+ @State private var tab = 0
+ var body: some View {
+  TabView(selection: $tab) {
+   GameView().tabItem { Label("Games", systemImage: "music.note") }.tag(0)
+   NavigationStack {
+    ContentUnavailableView("Songs are coming next", systemImage: "music.note.list", description: Text("Sheet photo recognition is planned. For now, calibrate your piano and play Find the Note. Songs will stay in memory for the session."))
+     .navigationTitle("Songs")
+   }.tabItem { Label("Songs", systemImage: "music.note.list") }.tag(1)
+   CalibrationView().tabItem { Label("Calibration", systemImage: "pianokeys") }.tag(2)
+  }.tint(.indigo).onChange(of: tab) { _, _ in audio.stop() }
+ }
+}
+struct ListenView: View {
+ @EnvironmentObject var audio: Listener
+ var body: some View {
+  VStack(spacing: 12) {
+   Text(audio.message).font(.callout).foregroundStyle(.secondary)
+   if let hz = audio.hz {
+    let midi = max(21,min(108,Int((69 + 12*log2(hz/440)).rounded())))
+    Text("Heard \(Key(midi: midi).name) · \(Int(hz)) Hz").monospacedDigit()
+   } else { Text("Waiting for a clear note").foregroundStyle(.secondary) }
+   Button(audio.listening ? "Stop listening" : "Start listening") {
+    if audio.listening { audio.stop() } else { Task { await audio.start() } }
+   }.buttonStyle(.borderedProminent).controlSize(.large)
+  }
+ }
+}
+struct Keyboard: View {
+ let keys: [Key]
+ let target: Int
+ var body: some View {
+  ScrollViewReader { proxy in
+   ScrollView(.horizontal) {
+    HStack(alignment: .top, spacing: 3) {
+     ForEach(keys) { key in
+      VStack { Spacer(); Text(key.name).font(.caption2.bold()) }
+       .frame(width: 38, height: key.black ? 90 : 140)
+       .background(key.midi == target ? Color.orange : (key.black ? .black : .white))
+       .foregroundStyle(key.black && key.midi != target ? .white : .black)
+       .clipShape(RoundedRectangle(cornerRadius: 5))
+       .overlay(RoundedRectangle(cornerRadius: 5).stroke(.gray.opacity(0.5)))
+       .id(key.midi).accessibilityLabel("\(key.name)\(key.midi == target ? ", press this key" : "")")
+     }
+    }.padding(4)
+   }.onAppear { proxy.scrollTo(target, anchor: .center) }
+    .onChange(of: target) { _, value in withAnimation { proxy.scrollTo(value, anchor: .center) } }
+  }
+ }
+}
+struct CalibrationView: View {
+ @EnvironmentObject var session: Session
+ @EnvironmentObject var audio: Listener
+ @State private var octaves = 3
+ @State private var active = false
+ @State private var index = 0
+ @State private var readings: [Double] = []
+ @State private var release = false
+ @State private var feedback = "Choose the range of your piano."
+ var target: Key { session.keys[min(index,session.keys.count-1)] }
+ var body: some View {
+  NavigationStack {
+   ScrollView {
+    VStack(alignment: .leading, spacing: 22) {
+     Text("Meet your piano").font(.largeTitle.bold())
+     Text("Follow the highlighted keys. Calibration is kept only for this session.").foregroundStyle(.secondary)
+     if !active {
+      Stepper("Octaves: \(octaves)", value: $octaves, in: 1...7)
+       .onChange(of: octaves) { _, n in session.high = min(108,session.low+n*12); session.clear() }
+      Picker("Lowest key", selection: $session.low) {
+       ForEach(21...96, id: \.self) { Text(Key(midi: $0).name).tag($0) }
+      }.onChange(of: session.low) { _, n in if session.high < n { session.high = n }; session.clear() }
+      Picker("Highest key", selection: $session.high) {
+       ForEach(session.low...108, id: \.self) { Text(Key(midi: $0).name).tag($0) }
+      }.onChange(of: session.high) { _, _ in session.clear() }
+      Button("Full 88-key piano (A0–C8)") { session.low = 21; session.high = 108; session.clear() }
+      Text("Confirm the end keys: octave count alone does not determine your piano’s range.").font(.caption)
+      Button("Begin calibration") { session.clear(); index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(.borderedProminent)
+     } else {
+      ProgressView(value: Double(index), total: Double(session.keys.count))
+      Text("Key \(index+1) of \(session.keys.count) · Press \(target.name)").font(.title2.bold())
+      Keyboard(keys: session.keys, target: target.midi)
+      HStack {
+       Button("Back") { index = max(0,index-1); readings = []; release = true }.disabled(index == 0)
+       Spacer()
+       Button("Skip") { advance() }
+       Button("Finish") { active = false; audio.stop() }
+      }
+      ListenView()
+     }
+     Text(feedback).foregroundStyle(.indigo)
+     Text("\(session.tuning.count) of \(session.keys.count) keys calibrated. Other keys use standard tuning.").font(.callout)
+     Button("Clear session data", role: .destructive) { active = false; audio.stop(); session.clear(); feedback = "Session cleared." }
+    }.padding()
+   }.navigationTitle("Calibration").navigationBarTitleDisplayMode(.inline)
+  }.onChange(of: audio.frame) { _, _ in
+   let hz = audio.hz
+   guard active else { return }
+   guard let hz else { readings = []; if audio.quiet { release = false }; return }
+   guard !release else { feedback = "Release the key before continuing."; return }
+   guard abs(1200*log2(hz/target.hz)) < 80 else { readings = []; feedback = "Try the highlighted key: \(target.name)."; return }
+   readings.append(hz)
+   if readings.count >= 4 {
+    let values = Array(readings.suffix(4)), mean = readings.suffix(4).reduce(0,+)/4
+    guard values.allSatisfy({ abs(1200*log2($0/mean)) < 20 }) else { return }
+    session.tuning[target.midi] = mean; advance()
+   }
+  }.onDisappear { audio.stop(); readings = []; release = true }
+ }
+ func advance() {
+  readings = []; release = true
+  if index+1 < session.keys.count { index += 1; feedback = "Release, then play the next highlighted key." }
+  else { active = false; audio.stop(); feedback = "Finished! Try Find the Note." }
+ }
+}
+struct GameView: View {
+ @EnvironmentObject var session: Session
+ @EnvironmentObject var audio: Listener
+ @State private var target = Key(midi: 60)
+ @State private var stable = 0
+ @State private var correct = false
+ @State private var feedback = "Play the note on the staff."
+ var body: some View {
+  NavigationStack {
+   ScrollView {
+    VStack(spacing: 24) {
+     Text("Find the Note").font(.largeTitle.bold())
+     Text("Round stars: \(session.stars)").font(.title3)
+     Staff(key: target).frame(height: 220)
+     Text("\(["do","do♯","re","re♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"][target.midi%12]) · \(target.name)").font(.largeTitle.bold())
+     Text(feedback).foregroundStyle(correct ? .green : .indigo)
+     ListenView().disabled(!session.keys.contains { !$0.black && (60...79).contains($0.midi) })
+     Button("Next note") { next() }.buttonStyle(.bordered)
+     Text("Release each key before the next answer. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
+    }.padding()
+   }.navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
+  }.onAppear { next() }
+   .onChange(of: audio.frame) { _, _ in
+   let hz = audio.hz
+    guard let hz else { stable = 0; if correct && audio.quiet { next() }; return }
+    guard !correct else { return }
+    if abs(1200*log2(hz/(session.tuning[target.midi] ?? target.hz))) < 45 {
+     stable += 1
+     if stable >= 3 { correct = true; session.stars += 1; feedback = "Great job! Release for the next note. ⭐" }
+    } else { stable = 0; feedback = "Try again — play \(target.name)." }
+   }.onDisappear { audio.stop(); stable = 0; correct = false }
+ }
+ func next() {
+  // Initial game uses the treble range that fits this staff renderer.
+  let pool = session.keys.filter { !$0.black && (60...79).contains($0.midi) }
+  target = pool.filter { $0 != target }.randomElement() ?? pool.first ?? Key(midi: 60)
+  stable = 0; correct = false; feedback = pool.isEmpty ? "Choose a calibration range including middle C (C4) to G5 for this game." : "Play the note on the staff."
+ }
+}
+struct Staff: View {
+ let key: Key
+ var body: some View {
+  Canvas { context, size in
+   let bottom = size.height*0.72, spacing = 22.0, x = size.width*0.58
+   let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
+   let position = (key.midi/12-1)*7 + steps[key.midi%12] - 30
+   let y = bottom-Double(position)*spacing/2
+   var lines = Path()
+   for i in 0..<5 { let yy = bottom-Double(i)*spacing; lines.move(to: CGPoint(x:55,y:yy)); lines.addLine(to: CGPoint(x:size.width-12,y:yy)) }
+   if y > bottom { for yy in stride(from: bottom+spacing, through: y+1, by: spacing) { lines.move(to: CGPoint(x:x-22,y:yy)); lines.addLine(to: CGPoint(x:x+22,y:yy)) } }
+   if y < bottom-4*spacing { for yy in stride(from: bottom-5*spacing, through: y-1, by: -spacing) { lines.move(to: CGPoint(x:x-22,y:yy)); lines.addLine(to: CGPoint(x:x+22,y:yy)) } }
+   context.stroke(lines, with: .color(.secondary), lineWidth: 1.5)
+   context.draw(Text("𝄞").font(.system(size:78)), at: CGPoint(x:35,y:bottom-39))
+   context.fill(Path(ellipseIn: CGRect(x:x-15,y:y-10,width:30,height:20)), with: .color(.indigo))
+   var stem = Path(); stem.move(to: CGPoint(x:x+14,y:y)); stem.addLine(to: CGPoint(x:x+14,y:y-60))
+   context.stroke(stem, with: .color(.indigo), lineWidth: 2)
+  }.accessibilityLabel("Treble staff showing \(key.name)")
+ }
+}
