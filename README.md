@@ -4,6 +4,10 @@ A small browser app for practicing note recognition on piano.
 
 Live app: https://spirea89.github.io/PianoTrainer/
 
+## iOS development
+
+The separate `codex/ios` branch starts the native iOS work. See [the iOS development brief](ios/README.md) for the privacy requirements, guided piano calibration, practice games, and sheet-music recognition roadmap. The native app is not implemented yet.
+
 ## Features
 
 - Shows a random note on a treble staff.
