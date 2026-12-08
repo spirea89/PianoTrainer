@@ -43,6 +43,12 @@ Listening and microphone practice are mutually exclusive. Listening stops captur
 
 Tests cover passage boundaries, single-note ranges, loop wraparound and held-note protection, full-song restoration, tempo/duration/rest scheduling, synthesized pitch, silent rests, and waveform endpoints, cut-line constraints, and legato overlap/rest handling. Debug-only `--preview-song-passage` selects an example passage; `--preview-song-start-cut` shows the pending single Start line after one tap. `--verify-song-playback` runs muted simulator checks for playback looping, stopping, automatic completion, and microphone exclusion.
 
+## Playback keyboard guide
+
+A conventional piano keyboard appears directly below the song staff, with white keys, overlapping black keys, solfege labels, and octave numbers. Its range covers the entire song with context keys on each side, remaining stable when a passage is selected. During **Listen**, the sounding keys light up in indigo with an orange outline. The audio player's sample clock drives these highlights at the selected tempo; printed rests and non-legato gaps release the keys, and legato overlap can briefly hold two keys. A fresh press animation distinguishes repeated notes and repeated single-note loops. Stop, natural completion, interruptions, and leaving Songs release all highlights. This is a playback guide; it does not play sound when tapped or grade extra notes during practice.
+
+Checks cover black/white-key placement (including fa-sharp between fa and sol), complete score coverage, rest/gap releases, legato overlap, selection/repeat timing, and clearing keys after playback. Debug-only `--preview-song-keyboard` highlights fa-sharp for layout inspection. The muted playback lifecycle check also reports pressed keys, repeated strike updates, and released keys after Stop and completion.
+
 ## Recognition responsiveness
 
 All modes share a lower RMS threshold (0.002 instead of 0.008), 1,024-frame microphone callbacks, and a rolling 4,096-frame window instead of 8,192 frames. At 48 kHz, the window spans about 85 ms; total response time also includes analysis and confirmation. Audio chunks accumulate in order; old queued analysis is skipped while keeping the samples, so slow work cannot leave gaps in the pitch window. The detector searches normalized squared differences on an averaged signal, then refines the pitch at the original sample rate. This avoids the full expensive lag search at full resolution, including in Debug builds.

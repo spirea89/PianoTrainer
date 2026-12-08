@@ -5,6 +5,8 @@ import AVFoundation
  @Published private(set) var isPlaying = false
  @Published private(set) var isPreparing = false
  @Published private(set) var position: Int?
+ @Published private(set) var pressedMIDIs: Set<Int> = []
+ @Published private(set) var strikeSerial = 0
  @Published private(set) var error: String?
  private var engine: AVAudioEngine?
  private var node: AVAudioPlayerNode?
@@ -49,13 +51,22 @@ import AVFoundation
    try engine.start(); node.play()
    isPreparing = false; isPlaying = true
    position = SongPassage.range(selection,count:song.playback.count).lowerBound
+   pressedMIDIs = plan.pressedKeys(at:0)
+   strikeSerial += 1
    clock = Task { [weak self] in
+    var lastCycle = 0
     while !Task.isCancelled {
      guard let self, self.generation == id else { return }
      if let time = node.lastRenderTime, let playerTime = node.playerTime(forNodeTime:time) {
       let seconds = Double(max(0,playerTime.sampleTime)) / playerTime.sampleRate
       let cursor = repeats ? seconds.truncatingRemainder(dividingBy:plan.duration) : seconds
-      if let note = plan.position(at:cursor) { self.position = note }
+      let cycle = repeats ? Int(seconds/plan.duration) : 0
+      if let note = plan.position(at:cursor), self.position != note || cycle != lastCycle {
+       self.position = note; self.strikeSerial += 1
+      }
+      lastCycle = cycle
+      let pressed = plan.pressedKeys(at:cursor)
+      if self.pressedMIDIs != pressed { self.pressedMIDIs = pressed }
      }
      do { try await Task.sleep(for:.milliseconds(30)) } catch { return }
     }
@@ -66,7 +77,7 @@ import AVFoundation
   generation = UUID(); render?.cancel(); render = nil; clock?.cancel(); clock = nil
   let wasActive = engine != nil
   node?.stop(); engine?.stop(); node = nil; engine = nil
-  isPlaying = false; isPreparing = false; position = nil; error = nil
+  isPlaying = false; isPreparing = false; position = nil; pressedMIDIs = []; error = nil
   if wasActive { try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation) }
  }
  private enum PlaybackError: Error { case empty }
@@ -95,6 +106,12 @@ struct SongsView: View {
  private var range: Range<Int> { SongPassage.range(selection,count:song.playback.count) }
  private var hearing: Bool { player.isPlaying || player.isPreparing }
  private var cursor: Int { player.position ?? practice.position }
+ private var keyboardKeys: Set<Int> {
+  #if DEBUG
+  if CommandLine.arguments.contains("--preview-song-keyboard") { return [66] }
+  #endif
+  return player.pressedMIDIs
+ }
  var body: some View {
   NavigationStack {
    ScrollView {
@@ -122,6 +139,9 @@ struct SongsView: View {
      }
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
      ContinuousSongStaff(song:song,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
+     if !marking {
+      SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback),pressed:keyboardKeys,strike:player.isPlaying ? player.strikeSerial : nil,currentMidi:player.position.map { song.playback[$0].midi })
+     }
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { player.stop() }
@@ -208,12 +228,12 @@ struct SongsView: View {
     Task {
      await player.play(song:song,selection:0...0,bpm:120,repeats:true)
      try? await Task.sleep(for:.milliseconds(1400))
-     print("PLAYBACK CHECK loop=\(player.isPlaying) micOff=\(!audio.listening) error=\(player.error ?? "none")")
+     print("PLAYBACK CHECK loop=\(player.isPlaying) micOff=\(!audio.listening) keys=\(player.pressedMIDIs.sorted()) repeatedStrikes=\(player.strikeSerial > 1) error=\(player.error ?? "none")")
      player.stop()
-     print("PLAYBACK CHECK stopped=\(!player.isPlaying && !player.isPreparing)")
+     print("PLAYBACK CHECK stopped=\(!player.isPlaying && !player.isPreparing) keysReleased=\(player.pressedMIDIs.isEmpty)")
      await player.play(song:song,selection:0...0,bpm:120,repeats:false,articulation:.legato)
      try? await Task.sleep(for:.milliseconds(1200))
-     print("PLAYBACK CHECK finished=\(!player.isPlaying && !player.isPreparing) error=\(player.error ?? "none")")
+     print("PLAYBACK CHECK finished=\(!player.isPlaying && !player.isPreparing) keysReleased=\(player.pressedMIDIs.isEmpty) error=\(player.error ?? "none")")
      player.stop()
     }
    }
@@ -446,5 +466,74 @@ private struct ContinuousSongStaff: View {
    onEditBegan()
    if isStart { onMoveStart(moved) } else { onMoveEnd(moved) }
   }
+ }
+}
+
+private struct SongPianoKeyboard: View {
+ let layout: SongKeyboardLayout
+ let pressed: Set<Int>
+ let strike: Int?
+ let currentMidi: Int?
+ @State private var pulse = false
+ private let whiteHeight = 120.0
+ private let blackHeight = 76.0
+ var body: some View {
+  VStack(alignment:.leading,spacing:8) {
+   HStack {
+    Label("Piano keys",systemImage:"pianokeys").font(.caption.bold())
+    Spacer()
+    Text(pressed.isEmpty ? "Keys light up during Listen" : pressed.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + "))
+     .font(.caption).foregroundStyle(pressed.isEmpty ? Color.secondary : Color.indigo)
+   }
+   GeometryReader { geometry in
+    let width = max(30,geometry.size.width/Double(layout.whiteKeys.count))
+    ScrollViewReader { reader in
+     ScrollView(.horizontal) {
+      ZStack(alignment:.topLeading) {
+       HStack(spacing:0) {
+        ForEach(layout.whiteKeys,id: \.self) { midi in
+         pianoKey(midi,black:false,width:width,height:whiteHeight).id(midi)
+        }
+       }
+       ForEach(layout.blackKeys,id: \.self) { midi in
+        pianoKey(midi,black:true,width:width*0.62,height:blackHeight)
+         .position(x:(layout.center(of:midi) ?? 0)*width,y:blackHeight/2)
+         .id(midi)
+       }
+      }.frame(width:Double(layout.whiteKeys.count)*width,height:whiteHeight+4,alignment:.topLeading)
+     }.scrollIndicators(.hidden)
+      .onChange(of:pressed) { _, notes in
+       if let midi = notes.sorted().last { withAnimation(.easeOut(duration:0.1)) { reader.scrollTo(midi,anchor:.center) } }
+      }
+    }
+   }.frame(height:whiteHeight+4)
+  }.accessibilityElement(children:.contain)
+   .task(id:strike) {
+    guard strike != nil else { pulse = false; return }
+    pulse = true
+    do { try await Task.sleep(for:.milliseconds(90)) } catch { return }
+    pulse = false
+   }
+ }
+ private func pianoKey(_ midi: Int,black: Bool,width: Double,height: Double) -> some View {
+  let down = pressed.contains(midi)
+  let fresh = down && pulse && midi == currentMidi
+  return VStack(spacing:2) {
+   Spacer(minLength:0)
+   Text(Key(midi:midi).solfege).font(.system(size:black ? 8 : 10,weight:.semibold))
+   Text("\(midi/12-1)").font(.system(size:black ? 8 : 9))
+  }
+  .padding(.bottom,black ? 6 : 8)
+  .frame(width:width,height:height)
+  .background(down ? Color.indigo : (black ? Color.black : Color.white),in:RoundedRectangle(cornerRadius:4))
+  .foregroundStyle(down || black ? Color.white : Color.black)
+  .overlay(RoundedRectangle(cornerRadius:4).stroke(down ? Color.orange : Color.gray.opacity(0.55),lineWidth:down ? (fresh ? 3 : 2) : 1))
+  .shadow(color:.black.opacity(black ? 0.20 : 0.04),radius:black ? 2 : 0,y:2)
+  .offset(y:down ? (fresh ? 4 : 2) : 0)
+  .animation(.easeOut(duration:0.06),value:down)
+  .animation(.easeOut(duration:0.06),value:fresh)
+  .accessibilityElement(children:.ignore)
+  .accessibilityLabel(Key(midi:midi).practiceName)
+  .accessibilityValue(down ? "Pressed" : "Released")
  }
 }

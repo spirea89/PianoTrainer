@@ -114,6 +114,16 @@ struct MelodyPlan: Sendable {
   guard time >= 0 && time < duration else { return nil }
   return events.first { time >= $0.start && time < $0.start+$0.duration }?.position
  }
+ // The keyboard follows sounding note lengths, including legato overlap,
+ // rather than the staff cursor that intentionally stays put during rests.
+ func pressedKeys(at time: Double) -> Set<Int> {
+  guard time >= 0 && time < duration else { return [] }
+  return Set(events.enumerated().compactMap { index,event in
+   guard let midi = event.midi, time >= event.start,
+         time < event.start+soundingDuration(at:index) else { return nil }
+   return midi
+  })
+ }
  func soundingDuration(at index: Int) -> Double {
   guard events.indices.contains(index), events[index].midi != nil else { return 0 }
   let event = events[index]
@@ -206,5 +216,27 @@ struct SongPractice {
    else { status = .finished }
   }
   return true
+ }
+}
+
+// Keyboard geometry uses white-key units so black keys sit between the
+// correct white keys, with no black key between mi/fa or si/do.
+struct SongKeyboardLayout {
+ let whiteKeys: [Int]
+ let blackKeys: [Int]
+ init(notes: [SheetNote]) {
+  let lowest = min(108,max(21,notes.map(\.midi).min() ?? 60))
+  let highest = min(108,max(lowest,notes.map(\.midi).max() ?? 72))
+  let lower = max(21,(lowest/12)*12)
+  var upper = min(108,highest+2)
+  while Self.isBlack(upper) && upper < 108 { upper += 1 }
+  whiteKeys = (lower...upper).filter { !Self.isBlack($0) }
+  blackKeys = (lower...upper).filter(Self.isBlack)
+ }
+ static func isBlack(_ midi: Int) -> Bool { [1,3,6,8,10].contains(midi % 12) }
+ func center(of midi: Int) -> Double? {
+  if let index = whiteKeys.firstIndex(of:midi) { return Double(index)+0.5 }
+  guard blackKeys.contains(midi) else { return nil }
+  return Double(whiteKeys.filter { $0 < midi }.count)
  }
 }
