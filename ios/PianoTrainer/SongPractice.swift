@@ -1,6 +1,6 @@
 import Foundation
 
-struct SheetNote: Identifiable, Equatable {
+struct SheetNote: Identifiable, Equatable, Sendable {
  let id: Int
  let midi: Int
  let beats: Double
@@ -56,6 +56,71 @@ struct PracticeSong {
  }()
 }
 
+enum SongPassage {
+ static func range(_ selection: ClosedRange<Int>?, count: Int) -> Range<Int> {
+  guard count > 0 else { return 0..<0 }
+  guard let selection else { return 0..<count }
+  let first = min(count-1,max(0,selection.lowerBound))
+  let last = min(count-1,max(first,selection.upperBound))
+  return first..<(last+1)
+ }
+}
+
+struct MelodyEvent: Sendable {
+ let position: Int?
+ let start: Double
+ let duration: Double
+ let midi: Int?
+}
+struct MelodyPlan: Sendable {
+ let events: [MelodyEvent]
+ let duration: Double
+ init(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double) {
+  let secondsPerBeat = 60 / min(180,max(40,bpm))
+  let rests = Dictionary(uniqueKeysWithValues: song.measures.filter { $0.rest > 0 }.compactMap { measure in measure.notes.last.map { ($0.id,measure.rest) } })
+  var cursor = 0.0
+  var result: [MelodyEvent] = []
+  for index in SongPassage.range(selection,count:song.playback.count) {
+   let note = song.playback[index], duration = note.beats*secondsPerBeat
+   result.append(MelodyEvent(position:index,start:cursor,duration:duration,midi:note.midi))
+   cursor += duration
+   if let beats = rests[note.id] {
+    result.append(MelodyEvent(position:nil,start:cursor,duration:beats*secondsPerBeat,midi:nil))
+    cursor += beats*secondsPerBeat
+   }
+  }
+  events = result; duration = cursor
+ }
+ func position(at time: Double) -> Int? {
+  guard time >= 0 && time < duration else { return nil }
+  return events.first { time >= $0.start && time < $0.start+$0.duration }?.position
+ }
+ // A small piano-like additive synthesizer. Output is generated in memory;
+ // no recordings, downloaded samples, or saved audio files are used.
+ func samples(rate: Double) -> [Float] {
+  guard rate > 0 else { return [] }
+  var output = [Float](repeating:0,count:Int(ceil(duration*rate)))
+  for event in events {
+   if Task.isCancelled { return [] }
+   guard let midi = event.midi else { continue }
+   let first = Int((event.start*rate).rounded())
+   let count = min(output.count-first,Int(event.duration*rate))
+   let frequency = 440*pow(2,Double(midi-69)/12)
+   let sounding = event.duration*0.9
+   for frame in 0..<max(0,count) {
+    if frame % 1024 == 0 && Task.isCancelled { return [] }
+    let t = Double(frame)/rate
+    guard t < sounding else { continue }
+    let phase = 2*Double.pi*frequency*t
+    let envelope = min(1,t/0.006)*exp(-2.1*t)*min(1,(sounding-t)/0.025)
+    let tone = sin(phase)+0.35*sin(2*phase)+0.14*sin(3*phase)+0.06*sin(4*phase)
+    output[first+frame] = Float(0.19*envelope*tone)
+   }
+  }
+  return output
+ }
+}
+
 struct SongPractice {
  enum Status: Equatable { case ready, playing, paused, finished }
  private(set) var status: Status = .ready
@@ -65,11 +130,20 @@ struct SongPractice {
  private var candidate: Int?
  private var candidateMatches = false
  private var stable = 0
+ private var repeats = false
+ private var lastAcceptedMidi: Int?
+ private(set) var range: Range<Int>
+ private(set) var completedLoops = 0
  let notes: [SheetNote]
- var current: SheetNote? { notes.indices.contains(position) ? notes[position] : nil }
- mutating func start() {
-  position = 0; wrongMidi = nil; candidate = nil; stable = 0
-  waitingForRelease = false; status = notes.isEmpty ? .finished : .playing
+ init(notes: [SheetNote], selection: ClosedRange<Int>? = nil) {
+  self.notes = notes; range = SongPassage.range(selection,count:notes.count); position = range.lowerBound
+ }
+ var current: SheetNote? { range.contains(position) ? notes[position] : nil }
+ var notesCompleted: Int { min(range.count,max(0,position-range.lowerBound)) }
+ mutating func start(selection: ClosedRange<Int>? = nil, repeatPassage: Bool = false) {
+  range = SongPassage.range(selection,count:notes.count); repeats = repeatPassage; completedLoops = 0
+  position = range.lowerBound; wrongMidi = nil; candidate = nil; stable = 0
+  waitingForRelease = false; lastAcceptedMidi = nil; status = range.isEmpty ? .finished : .playing
  }
  mutating func pause() {
   guard status == .playing else { return }
@@ -86,7 +160,7 @@ struct SongPractice {
   func reference(_ midi: Int) -> Double { tuning[midi] ?? 440 * pow(2, Double(midi - 69) / 12) }
   let correct = abs(1200 * log2(hz / reference(expected.midi))) < Recognition.cents
   if waitingForRelease {
-   let previous = position > 0 ? notes[position-1].midi : expected.midi
+   let previous = lastAcceptedMidi ?? expected.midi
    if attack || (correct && previous != expected.midi) { waitingForRelease = false }
    else { return false }
   }
@@ -95,8 +169,13 @@ struct SongPractice {
   else { candidate = heard; candidateMatches = correct; stable = 1 }
   guard stable >= Recognition.matchingFrames else { return false }
   if !correct { wrongMidi = heard; return false }
+  lastAcceptedMidi = expected.midi
   position += 1; wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
-  if position == notes.count { status = .finished }
+  if position == range.upperBound {
+   completedLoops += 1
+   if repeats { position = range.lowerBound }
+   else { status = .finished }
+  }
   return true
  }
 }

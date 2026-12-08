@@ -122,5 +122,65 @@ retrigger.hear(c,quiet:false,tuning:[:])
 check(retrigger.position == 2, "Repeated note accepts fresh strike without absolute silence")
 for _ in 0..<Recognition.matchingFrames { retrigger.hear(d,quiet:false,tuning:[:]) }
 check(retrigger.status == .finished, "Different correct note accepts legato transition")
+// Selected passages retain global staff positions, including repeat occurrences.
+check(SongPassage.range(nil,count:84) == 0..<84, "Full song remains available")
+check(SongPassage.range(3...7,count:84) == 3..<8, "Inclusive passage endpoints")
+check(SongPassage.range(5...5,count:84) == 5..<6, "Single-note passage")
+check(SongPassage.range(-4...200,count:84) == 0..<84, "Clamp passage bounds")
+check(SongPassage.range(nil,count:0).isEmpty, "Empty passage bounds")
+var passage = SongPractice(notes:song.playback,selection:3...7)
+check(passage.current?.id == song.playback[3].id && passage.position == 3, "Passage preview starts at selected first note")
+passage.start(selection:3...7)
+for i in 3...7 {
+ passage.hear(nil,quiet:true,tuning:[:])
+ let hz = 440*pow(2,Double(song.playback[i].midi-69)/12)
+ for _ in 0..<Recognition.matchingFrames { passage.hear(hz,quiet:false,tuning:[:]) }
+}
+check(passage.status == .finished && passage.position == 8 && passage.notesCompleted == 5, "Practice ends exactly at selected last note")
+passage.start(selection:3...7,repeatPassage:true)
+for _ in 0..<2 {
+ for i in 3...7 {
+  passage.hear(nil,quiet:true,tuning:[:])
+  let hz = 440*pow(2,Double(song.playback[i].midi-69)/12)
+  for _ in 0..<Recognition.matchingFrames { passage.hear(hz,quiet:false,tuning:[:]) }
+ }
+}
+check(passage.status == .playing && passage.position == 3 && passage.completedLoops == 2, "Practice loops selected passage without losing full score")
+passage.pause(); passage.resume()
+check(passage.position == 3 && passage.range == 3..<8, "Pause/resume preserves passage")
+passage.start()
+check(passage.range == 0..<84 && passage.position == 0, "Return to full-song practice")
+var one = SongPractice(notes:[target])
+one.start(selection:0...0,repeatPassage:true)
+for _ in 0..<Recognition.matchingFrames { one.hear(c,quiet:false,tuning:[:]) }
+for _ in 0..<10 { one.hear(c,quiet:false,tuning:[:]) }
+check(one.completedLoops == 1, "Held note cannot repeatedly pass a single-note loop")
+one.hear(nil,quiet:true,tuning:[:])
+for _ in 0..<Recognition.matchingFrames { one.hear(c,quiet:false,tuning:[:]) }
+check(one.completedLoops == 2, "Single-note loop accepts release and replay")
+let plan = MelodyPlan(song:song,selection:29...30,bpm:120)
+check(plan.events.count == 3 && plan.events[1].midi == nil, "Listening includes printed rest across opening repeat")
+check(abs(plan.duration-2) < 0.0001, "Listening respects selected note lengths and rest")
+check(plan.position(at:0) == 29 && plan.position(at:1.1) == nil && plan.position(at:1.6) == 30, "Playback cursor follows note and rest timeline")
+check(plan.position(at:plan.duration) == nil, "Playback ends at passage boundary")
+let slower = MelodyPlan(song:song,selection:29...30,bpm:60)
+check(abs(slower.duration-2*plan.duration) < 0.0001, "Tempo changes playback duration")
+let rendered = plan.samples(rate:8000)
+check(rendered.count == 16000, "In-memory playback has expected frame count")
+check(Pitch.rms(Array(rendered[1000..<2000])) > 0.01, "Selected note produces audible waveform")
+check(rendered[8000..<12000].allSatisfy { $0 == 0 }, "Printed rest produces silence")
+check(rendered.first == 0 && rendered.last == 0, "Note envelopes avoid loop seam clicks")
+let onePlan = MelodyPlan(song:song,selection:0...0,bpm:90)
+let synthesized = onePlan.samples(rate:44100)
+let synthPitch = Pitch.detect(Array(synthesized.prefix(4096)),rate:44100)
+check(synthPitch != nil && abs(1200*log2((synthPitch ?? 1)/293.6648)) < 25, "Synthesized melody plays the expected re 4")
+let fullPlan = MelodyPlan(song:song,selection:nil,bpm:90)
+check(fullPlan.events.compactMap(\.position).count == 84, "Full-song listening includes every playback note")
+var joinedLoop = SongPractice(notes:[target,nextNote])
+joinedLoop.start(repeatPassage:true)
+for hz in [c,d,c] {
+ for _ in 0..<Recognition.matchingFrames { joinedLoop.hear(hz,quiet:false,tuning:[:]) }
+}
+check(joinedLoop.completedLoops == 1 && joinedLoop.position == 1, "Different pitch crosses passage loop boundary without requiring silence")
 if failures > 0 { exit(1) }
-print("Passed pitch, streaming-buffer, microphone-level, score, and song progression checks")
+print("Passed pitch, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")
