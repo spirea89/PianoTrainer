@@ -23,6 +23,9 @@ struct Key: Identifiable, Equatable {
  @Published var hz: Double?
  @Published var frame = 0
  @Published var quiet = true
+ @Published var inputDB = -80.0
+ @Published var receivedAudio = false
+ @Published var inputName = ""
  @Published var listening = false
  @Published var message = "Play one key at a time, then release it."
  private var engine: AVAudioEngine?
@@ -46,18 +49,29 @@ struct Key: Identifiable, Equatable {
    let session = AVAudioSession.sharedInstance()
    try session.setCategory(.record, mode: .measurement)
    try session.setActive(true)
+   inputName = session.currentRoute.inputs.map(\.portName).joined(separator: ", ")
+   receivedAudio = false; inputDB = -80
    let e = AVAudioEngine(); engine = e
    let input = e.inputNode, format = e.inputNode.outputFormat(forBus: 0)
    guard format.sampleRate > 0 else { stop(); message = "No microphone input available."; return }
    let queue = analysis
+   var window = PitchWindow()
    input.installTap(onBus: 0, bufferSize: 8192, format: format) { [weak self] buffer, _ in
     guard let channel = buffer.floatChannelData?[0] else { return }
     let samples = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
     let rate = buffer.format.sampleRate
+    let rms = Pitch.rms(samples)
+    // Meter updates independently of pitch analysis, even for short buffers
+    // or sound that cannot be identified as a musical note.
+    Task { @MainActor in
+     guard let self, self.token == id, self.listening else { return }
+     self.inputDB = Pitch.decibels(rms); self.receivedAudio = true
+    }
     guard queue.operationCount == 0 else { return }
     queue.addOperation {
+    guard let samples = window.append(samples, rate: rate) else { return }
     let value = Pitch.detect(samples, rate: rate)
-    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = sqrt(samples.reduce(0.0) { $0 + Double($1)*Double($1) } / Double(max(1,samples.count))) < 0.008; self.frame += 1 }
+    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = Pitch.rms(samples) < 0.008; self.frame += 1 }
     }
    }
    try e.start(); listening = true; message = "Listening. Play one key, then release it."
@@ -66,7 +80,7 @@ struct Key: Identifiable, Equatable {
  func stop() {
   token = UUID(); starting = false
   engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
-  listening = false; hz = nil
+  listening = false; hz = nil; inputDB = -80; receivedAudio = false; quiet = true
   try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
  }
 }
@@ -79,8 +93,9 @@ struct Key: Identifiable, Equatable {
   WindowGroup {
    RootView().environmentObject(session).environmentObject(audio)
     .onChange(of: phase) { _, value in
-     if value != .active { audio.stop() }
-     if value == .background { session.clear() }
+     // The microphone permission prompt temporarily makes the scene inactive.
+     // Do not cancel the pending start request while the parent answers it.
+     if value == .background { audio.stop(); session.clear() }
     }
   }
  }
@@ -104,14 +119,42 @@ struct ListenView: View {
  var body: some View {
   VStack(spacing: 12) {
    Text(audio.message).font(.callout).foregroundStyle(.secondary)
+   Button(audio.listening ? "Stop listening" : "Start listening") {
+    if audio.listening { audio.stop() } else { Task { await audio.start() } }
+   }.buttonStyle(.borderedProminent).controlSize(.large)
+   VStack(alignment: .leading, spacing: 8) {
+    HStack {
+     Label("Microphone input", systemImage: audio.listening ? "mic.fill" : "mic.slash")
+     Spacer()
+     Text(audio.listening && audio.receivedAudio ? "\(Int(audio.inputDB)) dB" : "—").monospacedDigit()
+    }.font(.caption)
+    GeometryReader { geometry in
+     ZStack(alignment: .leading) {
+      Capsule().fill(Color.secondary.opacity(0.15))
+      Capsule().fill(audio.inputDB > -6 ? Color.orange : Color.green)
+       .frame(width: geometry.size.width * (audio.listening ? (audio.inputDB + 80) / 80 : 0))
+     }
+    }.frame(height: 14)
+     .animation(.linear(duration: 0.1), value: audio.inputDB)
+     .accessibilityLabel("Microphone level")
+     .accessibilityValue(audio.listening ? "\(Int(audio.inputDB)) decibels" : "Off")
+    Text(inputStatus).font(.caption).foregroundStyle(.secondary)
+    if audio.listening && !audio.inputName.isEmpty {
+     Text("Input: \(audio.inputName)").font(.caption2).foregroundStyle(.secondary)
+    }
+   }.padding().background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
    if let hz = audio.hz {
     let midi = max(21,min(108,Int((69 + 12*log2(hz/440)).rounded())))
     Text("Heard \(Key(midi: midi).name) · \(Int(hz)) Hz").monospacedDigit()
    } else { Text("Waiting for a clear note").foregroundStyle(.secondary) }
-   Button(audio.listening ? "Stop listening" : "Start listening") {
-    if audio.listening { audio.stop() } else { Task { await audio.start() } }
-   }.buttonStyle(.borderedProminent).controlSize(.large)
   }
+ }
+ private var inputStatus: String {
+  if !audio.listening { return "Microphone is off. Tap Start listening." }
+  if !audio.receivedAudio { return "Waiting for microphone audio… If this persists, stop and start listening again." }
+  if audio.hz != nil { return "Note detected — the microphone is working." }
+  if audio.inputDB < -42 { return "Input is quiet. Move the iPhone closer to the piano." }
+  return "Sound is reaching the microphone. Play one clear piano note and let it ring."
  }
 }
 struct Keyboard: View {

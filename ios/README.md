@@ -21,6 +21,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/Pia
 
 The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Release is detected through silence; repeated notes without silence and polyphony are not supported. Data clears when the app backgrounds or the session is cleared. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, and photo recognition remain future milestones. Physical-piano validation is still required.
 
+Both practice and active calibration include a live microphone bar, input level in dB relative to digital full scale (not environmental sound-pressure level), active input name, and a status distinguishing no audio callbacks, quiet input, audible sound without a recognized pitch, and a detected note. Tap Start listening to enable it. The meter works independently of pitch recognition. Short audio callbacks accumulate into an 8,192-sample pitch window; the meter updates immediately without waiting for that window. The permission prompt no longer cancels a pending microphone start when the app temporarily becomes inactive.
+
 ## Product
 
 A private piano practice app for a child, with note games, interactive piano calibration, and guided practice from a photograph of sheet music. Use a native SwiftUI interface with audio analysis on the device. Support iPhone and iPad; set the minimum iOS version when creating the Xcode project.
