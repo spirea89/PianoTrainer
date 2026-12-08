@@ -5,6 +5,8 @@ struct Key: Identifiable, Equatable {
  let midi: Int
  var id: Int { midi }
  var name: String { ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi % 12] + "\(midi / 12 - 1)" }
+ var solfege: String { ["do","do♯","re","re♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"][midi % 12] }
+ var practiceName: String { "\(solfege) \(midi / 12 - 1)" }
  var hz: Double { 440 * pow(2, Double(midi - 69) / 12) }
  var black: Bool { [1,3,6,8,10].contains(midi % 12) }
 }
@@ -145,7 +147,7 @@ struct ListenView: View {
    }.padding().background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
    if let hz = audio.hz {
     let midi = max(21,min(108,Int((69 + 12*log2(hz/440)).rounded())))
-    Text("Heard \(Key(midi: midi).name) · \(Int(hz)) Hz").monospacedDigit()
+    Text("Heard \(Key(midi: midi).practiceName) · \(Int(hz)) Hz").monospacedDigit()
    } else { Text("Waiting for a clear note").foregroundStyle(.secondary) }
   }
  }
@@ -165,13 +167,13 @@ struct Keyboard: View {
    ScrollView(.horizontal) {
     HStack(alignment: .top, spacing: 3) {
      ForEach(keys) { key in
-      VStack { Spacer(); Text(key.name).font(.caption2.bold()) }
+      VStack { Spacer(); Text(key.practiceName).font(.caption2.bold()) }
        .frame(width: 38, height: key.black ? 90 : 140)
        .background(key.midi == target ? Color.orange : (key.black ? .black : .white))
        .foregroundStyle(key.black && key.midi != target ? .white : .black)
        .clipShape(RoundedRectangle(cornerRadius: 5))
        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.gray.opacity(0.5)))
-       .id(key.midi).accessibilityLabel("\(key.name)\(key.midi == target ? ", press this key" : "")")
+       .id(key.midi).accessibilityLabel("\(key.practiceName)\(key.midi == target ? ", press this key" : "")")
      }
     }.padding(4)
    }.onAppear { proxy.scrollTo(target, anchor: .center) }
@@ -199,17 +201,17 @@ struct CalibrationView: View {
       Stepper("Octaves: \(octaves)", value: $octaves, in: 1...7)
        .onChange(of: octaves) { _, n in session.high = min(108,session.low+n*12); session.clear() }
       Picker("Lowest key", selection: $session.low) {
-       ForEach(21...96, id: \.self) { Text(Key(midi: $0).name).tag($0) }
+       ForEach(21...96, id: \.self) { Text(Key(midi: $0).practiceName).tag($0) }
       }.onChange(of: session.low) { _, n in if session.high < n { session.high = n }; session.clear() }
       Picker("Highest key", selection: $session.high) {
-       ForEach(session.low...108, id: \.self) { Text(Key(midi: $0).name).tag($0) }
+       ForEach(session.low...108, id: \.self) { Text(Key(midi: $0).practiceName).tag($0) }
       }.onChange(of: session.high) { _, _ in session.clear() }
-      Button("Full 88-key piano (A0–C8)") { session.low = 21; session.high = 108; session.clear() }
+      Button("Full 88-key piano (la 0–do 8)") { session.low = 21; session.high = 108; session.clear() }
       Text("Confirm the end keys: octave count alone does not determine your piano’s range.").font(.caption)
       Button("Begin calibration") { session.clear(); index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(.borderedProminent)
      } else {
       ProgressView(value: Double(index), total: Double(session.keys.count))
-      Text("Key \(index+1) of \(session.keys.count) · Press \(target.name)").font(.title2.bold())
+      Text("Key \(index+1) of \(session.keys.count) · Press \(target.practiceName)").font(.title2.bold())
       Keyboard(keys: session.keys, target: target.midi)
       HStack {
        Button("Back") { index = max(0,index-1); readings = []; release = true }.disabled(index == 0)
@@ -229,7 +231,7 @@ struct CalibrationView: View {
    guard active else { return }
    guard let hz else { readings = []; if audio.quiet { release = false }; return }
    guard !release else { feedback = "Release the key before continuing."; return }
-   guard abs(1200*log2(hz/target.hz)) < 80 else { readings = []; feedback = "Try the highlighted key: \(target.name)."; return }
+   guard abs(1200*log2(hz/target.hz)) < 80 else { readings = []; feedback = "Try the highlighted key: \(target.practiceName)."; return }
    readings.append(hz)
    if readings.count >= 4 {
     let values = Array(readings.suffix(4)), mean = readings.suffix(4).reduce(0,+)/4
@@ -258,7 +260,7 @@ struct GameView: View {
      Text("Find the Note").font(.largeTitle.bold())
      Text("Round stars: \(session.stars)").font(.title3)
      Staff(key: target).frame(height: 220)
-     Text("\(["do","do♯","re","re♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"][target.midi%12]) · \(target.name)").font(.largeTitle.bold())
+     Text("\(target.solfege) · \(target.name)").font(.largeTitle.bold())
      Text(feedback).foregroundStyle(correct ? .green : .indigo)
      ListenView().disabled(!session.keys.contains { !$0.black && (60...79).contains($0.midi) })
      Button("Next note") { next() }.buttonStyle(.bordered)
@@ -273,7 +275,7 @@ struct GameView: View {
     if abs(1200*log2(hz/(session.tuning[target.midi] ?? target.hz))) < 45 {
      stable += 1
      if stable >= 3 { correct = true; session.stars += 1; feedback = "Great job! Release for the next note. ⭐" }
-    } else { stable = 0; feedback = "Try again — play \(target.name)." }
+    } else { stable = 0; feedback = "Try again — play \(target.practiceName)." }
    }.onDisappear { audio.stop(); stable = 0; correct = false }
  }
  func next() {
