@@ -224,9 +224,10 @@ struct SongPractice {
 struct SongKeyboardLayout {
  let whiteKeys: [Int]
  let blackKeys: [Int]
- init(notes: [SheetNote]) {
-  let lowest = min(108,max(21,notes.map(\.midi).min() ?? 60))
-  let highest = min(108,max(lowest,notes.map(\.midi).max() ?? 72))
+ init(notes: [SheetNote], extraMIDIs: [Int] = []) {
+  let pitches = notes.map(\.midi)+extraMIDIs
+  let lowest = min(108,max(21,pitches.min() ?? 60))
+  let highest = min(108,max(lowest,pitches.max() ?? 72))
   let lower = max(21,(lowest/12)*12)
   var upper = min(108,highest+2)
   while Self.isBlack(upper) && upper < 108 { upper += 1 }
@@ -238,5 +239,58 @@ struct SongKeyboardLayout {
   if let index = whiteKeys.firstIndex(of:midi) { return Double(index)+0.5 }
   guard blackKeys.contains(midi) else { return nil }
   return Double(whiteKeys.filter { $0 < midi }.count)
+ }
+}
+
+// Only natural demo completion can hand control to the microphone.
+struct SongLesson {
+ enum Phase: Equatable { case idle, demonstration, waitingForInput, yourTurn, paused }
+ private(set) var phase: Phase = .idle
+ private(set) var completedRounds = 0
+ private var resumeInput = false
+ mutating func start() { completedRounds = 0; phase = .demonstration; resumeInput = false }
+ @discardableResult mutating func demonstrationFinished() -> Bool {
+  guard phase == .demonstration else { return false }
+  phase = .waitingForInput; return true
+ }
+ mutating func microphoneStarted() { if phase == .waitingForInput { phase = .yourTurn } }
+ @discardableResult mutating func partCompleted() -> Bool {
+  guard phase == .yourTurn else { return false }
+  completedRounds += 1; phase = .demonstration; return true
+ }
+ mutating func pause() {
+  guard phase != .idle && phase != .paused else { return }
+  resumeInput = phase == .yourTurn || phase == .waitingForInput; phase = .paused
+ }
+ mutating func resume() { if phase == .paused { phase = resumeInput ? .waitingForInput : .demonstration } }
+}
+
+struct RecognizedPianoNote: Equatable {
+ let midi: Int
+ let correct: Bool
+ static func resolve(_ hz: Double?, quiet: Bool, expected: Int, tuning: [Int:Double]) -> Self? {
+  guard !quiet, let hz, hz.isFinite, hz > 0 else { return nil }
+  func reference(_ midi: Int) -> Double { tuning[midi] ?? 440*pow(2,Double(midi-69)/12) }
+  if abs(1200*log2(hz/reference(expected))) < Recognition.cents { return Self(midi:expected,correct:true) }
+  let nearest = (21...108).min { abs(log2(hz/reference($0))) < abs(log2(hz/reference($1))) }!
+  return Self(midi:nearest,correct:false)
+ }
+}
+struct PracticeKeyFeedback {
+ private(set) var note: RecognizedPianoNote?
+ private(set) var strikeSerial = 0
+ private var target: Int?
+ private var latched: RecognizedPianoNote?
+ mutating func clear() { note = nil; target = nil; latched = nil }
+ mutating func observe(_ hz: Double?, quiet: Bool, expected: Int, tuning: [Int:Double], attack: Bool) {
+  guard let next = RecognizedPianoNote.resolve(hz,quiet:quiet,expected:expected,tuning:tuning) else {
+   if quiet { clear() } else { note = nil }; return
+  }
+  if latched?.midi != next.midi || attack {
+   strikeSerial += 1; target = expected; note = next; latched = next
+  } else if target == expected { note = next; latched = next }
+  else { note = latched }
+  // Retain a correct held key's color when the staff advances. It belongs
+  // to the note just answered, until release, a new pitch, or a fresh strike.
  }
 }

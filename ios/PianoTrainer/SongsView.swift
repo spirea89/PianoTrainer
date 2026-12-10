@@ -8,6 +8,7 @@ import AVFoundation
  @Published private(set) var pressedMIDIs: Set<Int> = []
  @Published private(set) var strikeSerial = 0
  @Published private(set) var error: String?
+ @Published private(set) var interruptionSerial = 0
  private var engine: AVAudioEngine?
  private var node: AVAudioPlayerNode?
  private var render: Task<[Float],Never>?
@@ -16,11 +17,11 @@ import AVFoundation
  private var interruption: NSObjectProtocol?
  init() {
   interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,object:nil,queue:.main) { [weak self] _ in
-   Task { @MainActor in self?.stop() }
+   Task { @MainActor in self?.stop(); self?.interruptionSerial += 1 }
   }
  }
  deinit { if let interruption { NotificationCenter.default.removeObserver(interruption) } }
- func play(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double, repeats: Bool, articulation: PlaybackArticulation = .nonLegato) async {
+ func play(song: PracticeSong, selection: ClosedRange<Int>?, bpm: Double, repeats: Bool, articulation: PlaybackArticulation = .nonLegato,onFinished: (@MainActor () -> Void)? = nil) async {
   stop(); error = nil
   let id = generation, rate = 44100.0
   let plan = MelodyPlan(song:song,selection:selection,bpm:bpm,articulation:articulation)
@@ -43,10 +44,10 @@ import AVFoundation
    self.engine = engine; self.node = node
    engine.attach(node); engine.connect(node,to:engine.mainMixerNode,format:format)
    #if DEBUG
-   if CommandLine.arguments.contains("--verify-song-playback") { node.volume = 0 }
+   if CommandLine.arguments.contains("--verify-song-playback") || CommandLine.arguments.contains("--verify-song-lesson") { node.volume = 0 }
    #endif
    node.scheduleBuffer(buffer,at:nil,options:repeats ? .loops : [],completionCallbackType:.dataPlayedBack) { [weak self] _ in
-    Task { @MainActor in guard let self, self.generation == id else { return }; self.stop() }
+    Task { @MainActor in guard let self, self.generation == id else { return }; self.stop(); onFinished?() }
    }
    try engine.start(); node.play()
    isPreparing = false; isPlaying = true
@@ -90,6 +91,10 @@ struct SongsView: View {
  @StateObject private var player = SongAudioPlayer()
  private let song = PracticeSong.christmas
  @State private var practice = SongPractice(notes: PracticeSong.christmas.playback)
+ @State private var lesson = SongLesson()
+ @State private var lessonError: String?
+ @State private var feedback = PracticeKeyFeedback()
+ @State private var heardRange: Set<Int> = []
  @State private var selection: ClosedRange<Int>?
  @State private var marking = false
  @State private var firstMark: Int?
@@ -109,8 +114,11 @@ struct SongsView: View {
  private var keyboardKeys: Set<Int> {
   #if DEBUG
   if CommandLine.arguments.contains("--preview-song-keyboard") { return [66] }
+  if CommandLine.arguments.contains("--preview-practice-keyboard"), let note = feedback.note { return [note.midi] }
   #endif
-  return player.pressedMIDIs
+  if player.isPlaying { return player.pressedMIDIs }
+  if lesson.phase == .yourTurn, audio.listening, let note = feedback.note { return [note.midi] }
+  return []
  }
  var body: some View {
   NavigationStack {
@@ -118,6 +126,15 @@ struct SongsView: View {
     VStack(alignment: .leading, spacing: 16) {
      Text(song.title).font(.title2.bold())
      Text("Right-hand melody · G major · 3/4").font(.caption).foregroundStyle(.secondary)
+     if lesson.phase == .demonstration {
+      Label("App’s turn — listen",systemImage:"speaker.wave.2.fill").font(.headline).foregroundStyle(.indigo)
+     } else if lesson.phase == .yourTurn {
+      Label("Your turn — play",systemImage:"mic.fill").font(.headline).foregroundStyle(.green)
+     } else if lesson.phase == .waitingForInput {
+      Label("Get ready — your turn is next",systemImage:"hourglass").font(.callout).foregroundStyle(.secondary)
+     } else if lesson.phase == .paused {
+      Label("Practice paused",systemImage:"pause.fill").font(.callout).foregroundStyle(.secondary)
+     }
      HStack {
       Text(marking ? (firstMark == nil ? "Place start cut" : "Place end cut") : (selection == nil ? "Full song" : "Notes \(range.lowerBound+1)–\(range.upperBound)")).font(.headline)
       Spacer()
@@ -140,11 +157,14 @@ struct SongsView: View {
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
      ContinuousSongStaff(song:song,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
      if !marking {
-      SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback),pressed:keyboardKeys,strike:player.isPlaying ? player.strikeSerial : nil,currentMidi:player.position.map { song.playback[$0].midi })
+      SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
+       strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn && feedback.note != nil ? feedback.strikeSerial : nil),
+       currentMidi:player.isPlaying ? player.position.map { song.playback[$0].midi } : feedback.note?.midi,
+       correct:lesson.phase == .yourTurn ? feedback.note?.correct : nil)
      }
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
-       if hearing { player.stop() }
+       if hearing { pauseLesson() }
        else {
         stopAndReset()
         let passage = selection, tempo = bpm, looping = repeats, style = articulation, id = operation
@@ -153,19 +173,19 @@ struct SongsView: View {
        }
       }.buttonStyle(.bordered).disabled(marking || requestingAudio)
       Spacer()
-      if practice.status == .playing {
-       Button("Pause",systemImage:"pause.fill") { practice.pause(); audio.stop() }
+      if lesson.phase == .demonstration || lesson.phase == .yourTurn || lesson.phase == .waitingForInput {
+       Button("Pause",systemImage:"pause.fill") { pauseLesson() }.disabled(marking)
       } else {
-       Button(practice.status == .paused ? "Resume" : "Practice",systemImage:"mic.fill") {
-        if practice.status == .paused && !hearing { resume() } else { start() }
+       Button(lesson.phase == .paused ? "Resume" : "Practice",systemImage:"mic.fill") {
+        if lesson.phase == .paused { resume() } else { start() }
        }.buttonStyle(.borderedProminent).disabled(marking || requestingAudio)
       }
-      if practice.status != .ready && !hearing {
-       Button("Restart",systemImage:"arrow.counterclockwise") { start() }.labelStyle(.iconOnly).disabled(requestingAudio || marking)
+      if lesson.phase != .idle {
+       Button("Restart",systemImage:"arrow.counterclockwise") { start() }.labelStyle(.iconOnly).disabled(marking)
       }
      }.controlSize(.large)
      HStack {
-      Toggle("Repeat",isOn:$repeats).fixedSize()
+      Toggle("Loop Listen",isOn:$repeats).fixedSize().disabled(lesson.phase != .idle)
       Spacer()
       Text("Listen tempo: \(Int(bpm)) BPM").font(.caption).monospacedDigit()
      }
@@ -173,18 +193,22 @@ struct SongsView: View {
      Picker("Playback style",selection:$articulation) {
       ForEach(PlaybackArticulation.allCases,id: \.self) { style in Text(style.rawValue).tag(style) }
      }.pickerStyle(.segmented)
-     if let error = player.error { Text(error).font(.callout).foregroundStyle(.red) }
+     if let error = player.error ?? lessonError { Text(error).font(.callout).foregroundStyle(.red) }
      if marking {
       EmptyView()
      } else if player.isPreparing {
       ProgressView("Preparing melody…")
      } else if player.isPlaying {
-      Label("Listen to the melody, then tap Practice for your turn.",systemImage:"speaker.wave.2.fill").foregroundStyle(.indigo)
+      Label(lesson.phase == .demonstration ? "App’s turn — listen. Your turn starts automatically." : "Listen to the melody, then tap Practice for your turn.",systemImage:"speaker.wave.2.fill").foregroundStyle(.indigo)
+     } else if lesson.phase == .waitingForInput {
+      ProgressView("Your turn — starting microphone…")
+     } else if lesson.phase == .paused {
+      Text("Practice paused. Tap Resume when ready.").foregroundStyle(.secondary)
      } else if practice.status == .finished {
       Label("\(selection == nil ? "Song" : "Passage") complete! Well played!",systemImage:"star.fill").foregroundStyle(.green).font(.headline)
      } else if let note = practice.current {
       HStack(alignment:.top) {
-       Label("Play \(Key(midi:note.midi).practiceName)",systemImage:"music.note").foregroundStyle(.indigo)
+       Label(lesson.phase == .yourTurn ? "Your turn: \(Key(midi:note.midi).practiceName)" : "Play \(Key(midi:note.midi).practiceName)",systemImage:"music.note").foregroundStyle(.indigo)
        Spacer()
        if let wrong = practice.wrongMidi {
         Label("Heard \(Key(midi:wrong).practiceName)",systemImage:"xmark.circle.fill").foregroundStyle(.red)
@@ -193,22 +217,35 @@ struct SongsView: View {
      }
      if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
-     Text("\(practice.notesCompleted) of \(practice.range.count) notes completed\(practice.completedLoops > 0 && repeats ? " · Rounds: \(practice.completedLoops)" : "")").font(.caption).monospacedDigit()
+     Text("\(practice.notesCompleted) of \(practice.range.count) notes completed · Rounds: \(lesson.completedRounds)").font(.caption).monospacedDigit()
      }
-     Text("Tap start, then end. Drag the cut lines to adjust. Listen or Practice. Repeat loops either mode; Use full song restores every note. Listening uses a synthesized piano-like tone.").font(.callout).foregroundStyle(.secondary)
+     Text("Practice alternates automatically: the app plays your passage, then listens until you finish it, and repeats. Pause stops the cycle. Listen plays a separate preview; Loop Listen repeats that preview.").font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play one note at a time. Repeated notes need release or a fresh strike. Practice waits for you; Listen follows the printed note lengths and rests.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
    }.navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
   }
   .onChange(of:audio.frame) { _, _ in
-   guard visible && !hearing else { return }
-   if practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack), practice.status == .finished { audio.stop() }
+   guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
+   if let target = practice.current {
+    feedback.observe(audio.hz,quiet:audio.quiet,expected:target.midi,tuning:session.tuning,attack:audio.attack)
+    if let note = feedback.note { heardRange.insert(note.midi) }
+   }
+   if practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack), practice.status == .finished {
+    if lesson.partCompleted() { demonstrate() }
+   }
   }
-  .onChange(of:audio.listening) { _, listening in if !listening && !requestingAudio { practice.pause() } }
+  .onChange(of:audio.listening) { _, listening in
+   if !listening { feedback.clear() }
+   if !listening && !requestingAudio && lesson.phase == .yourTurn { practice.pause(); lesson.pause() }
+  }
+  .onChange(of:player.interruptionSerial) { _, _ in if lesson.phase != .idle { pauseLesson() } }
+  .onChange(of:player.error) { _, error in
+   if let error, lesson.phase == .demonstration { lessonError = error; pauseLesson() }
+  }
   .onChange(of:repeats) { _, _ in stopAndReset() }
-  .onChange(of:bpm) { _, _ in player.stop() }
-  .onChange(of:articulation) { _, _ in player.stop() }
+  .onChange(of:bpm) { _, _ in if lesson.phase == .demonstration { pauseLesson() } else { player.stop() } }
+  .onChange(of:articulation) { _, _ in if lesson.phase == .demonstration { pauseLesson() } else { player.stop() } }
   .onChange(of:scenePhase) { _, phase in
    if phase == .background { selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; markerMessage = nil; stopAndReset() }
   }
@@ -223,6 +260,30 @@ struct SongsView: View {
    }
    if CommandLine.arguments.contains("--preview-song-cut-lines") {
     selection = 1...1; marking = false; firstMark = nil; stopAndReset(); followRequest = UUID()
+   }
+   if CommandLine.arguments.contains("--preview-practice-keyboard") {
+    selection = 0...3; stopAndReset(); lesson.start(); lesson.demonstrationFinished(); lesson.microphoneStarted()
+    practice.start(selection:selection)
+    feedback.observe(Key(midi:64).hz,quiet:false,expected:62,tuning:[:],attack:true)
+    for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi:64).hz,quiet:false,tuning:[:]) }
+    heardRange.insert(64)
+   }
+   if CommandLine.arguments.contains("--verify-song-lesson") {
+    selection = 0...0; bpm = 140
+    Task {
+     try? await Task.sleep(for:.milliseconds(200)); start()
+     try? await Task.sleep(for:.milliseconds(1100))
+     print("LESSON CHECK yourTurn=\(lesson.phase == .yourTurn) speakerOff=\(!player.isPlaying) mockInput=true")
+     for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi:64).hz,quiet:false,tuning:[:]) }
+     print("LESSON CHECK wrongStays=\(practice.position == 0)")
+     for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi:62).hz,quiet:false,tuning:[:]) }
+     if practice.status == .finished && lesson.partCompleted() { demonstrate() }
+     try? await Task.sleep(for:.milliseconds(160))
+     print("LESSON CHECK replay=\(lesson.phase == .demonstration && player.isPlaying) rounds=\(lesson.completedRounds)")
+     pauseLesson()
+     try? await Task.sleep(for:.milliseconds(850))
+     print("LESSON CHECK paused=\(lesson.phase == .paused) noAutoMic=\(!audio.listening)")
+    }
    }
    if CommandLine.arguments.contains("--verify-song-playback") {
     Task {
@@ -254,7 +315,7 @@ struct SongsView: View {
    }
    #endif
   }
-  .onDisappear { visible = false; operation = UUID(); requestingAudio = false; player.stop(); practice.pause(); audio.stop() }
+  .onDisappear { visible = false; pauseLesson() }
  }
  private func mark(_ index: Int) {
   guard marking else { return }
@@ -281,26 +342,48 @@ struct SongsView: View {
   self.selection = moved; stopAndReset()
  }
  private func stopAndReset() {
-  operation = UUID(); requestingAudio = false; player.stop(); audio.stop()
-  practice = SongPractice(notes:song.playback,selection:selection)
+  operation = UUID(); requestingAudio = false; lesson = SongLesson(); lessonError = nil; feedback.clear(); heardRange = []
+  player.stop(); audio.stop(); practice = SongPractice(notes:song.playback,selection:selection)
  }
- private func start() {
-  let hadSound = hearing
-  stopAndReset(); requestingAudio = true
-  practice.start(selection:selection,repeatPassage:repeats)
+ private func pauseLesson() {
+  operation = UUID(); requestingAudio = false; lesson.pause(); practice.pause(); feedback.clear()
+  player.stop(); audio.stop()
+ }
+ private func start() { stopAndReset(); lesson.start(); demonstrate() }
+ private func demonstrate() {
+  let id = UUID(); operation = id; requestingAudio = false; feedback.clear(); heardRange = []
+  audio.stop(); player.stop(); practice = SongPractice(notes:song.playback,selection:selection)
   followRequest = UUID()
-  beginListening(afterSound:hadSound)
- }
- private func resume() { requestingAudio = true; practice.resume(); followRequest = UUID(); beginListening(afterSound:false) }
- private func beginListening(afterSound: Bool) {
-  let id = UUID(); operation = id
+  let passage = selection, tempo = bpm, style = articulation
   Task {
-   if afterSound { try? await Task.sleep(for:.milliseconds(250)) }
-   guard visible && operation == id else { return }
+   guard visible && operation == id && lesson.phase == .demonstration else { return }
+   await player.play(song:song,selection:passage,bpm:tempo,repeats:false,articulation:style) {
+    guard visible && operation == id && lesson.demonstrationFinished() else { return }
+    practice.start(selection:passage,repeatPassage:false)
+    beginListening(afterSound:true)
+   }
+  }
+ }
+ private func resume() {
+  lessonError = nil; lesson.resume()
+  if lesson.phase == .demonstration { demonstrate() }
+  else if lesson.phase == .waitingForInput { practice.resume(); beginListening(afterSound:false) }
+ }
+ private func beginListening(afterSound: Bool) {
+  let id = UUID(); operation = id; requestingAudio = true; feedback.clear(); followRequest = UUID()
+  Task {
+   if afterSound { try? await Task.sleep(for:.milliseconds(300)) }
+   guard visible && operation == id && lesson.phase == .waitingForInput else { return }
+   #if DEBUG
+   if CommandLine.arguments.contains("--verify-song-lesson") {
+    requestingAudio = false; lesson.microphoneStarted(); return
+   }
+   #endif
    await audio.start()
    guard operation == id else { return }
    requestingAudio = false
-   if !audio.listening { practice.pause() }
+   if audio.listening { lesson.microphoneStarted() }
+   else { practice.pause(); lesson.pause() }
   }
  }
 }
@@ -474,6 +557,8 @@ private struct SongPianoKeyboard: View {
  let pressed: Set<Int>
  let strike: Int?
  let currentMidi: Int?
+ let correct: Bool?
+ private var keyColor: Color { correct.map { $0 ? .green : .red } ?? .indigo }
  @State private var pulse = false
  private let whiteHeight = 120.0
  private let blackHeight = 76.0
@@ -482,8 +567,8 @@ private struct SongPianoKeyboard: View {
    HStack {
     Label("Piano keys",systemImage:"pianokeys").font(.caption.bold())
     Spacer()
-    Text(pressed.isEmpty ? "Keys light up during Listen" : pressed.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + "))
-     .font(.caption).foregroundStyle(pressed.isEmpty ? Color.secondary : Color.indigo)
+    Text(pressed.isEmpty ? "Listen or play to light up keys" : pressed.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + "))
+     .font(.caption).foregroundStyle(pressed.isEmpty ? Color.secondary : keyColor)
    }
    GeometryReader { geometry in
     let width = max(30,geometry.size.width/Double(layout.whiteKeys.count))
@@ -525,7 +610,7 @@ private struct SongPianoKeyboard: View {
   }
   .padding(.bottom,black ? 6 : 8)
   .frame(width:width,height:height)
-  .background(down ? Color.indigo : (black ? Color.black : Color.white),in:RoundedRectangle(cornerRadius:4))
+  .background(down ? keyColor : (black ? Color.black : Color.white),in:RoundedRectangle(cornerRadius:4))
   .foregroundStyle(down || black ? Color.white : Color.black)
   .overlay(RoundedRectangle(cornerRadius:4).stroke(down ? Color.orange : Color.gray.opacity(0.55),lineWidth:down ? (fresh ? 3 : 2) : 1))
   .shadow(color:.black.opacity(black ? 0.20 : 0.04),radius:black ? 2 : 0,y:2)
