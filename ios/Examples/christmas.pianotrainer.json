@@ -1,0 +1,381 @@
+{
+  "beatsPerBar" : 3,
+  "keySignature" : "G major",
+  "measures" : [
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "D4",
+          "syllable" : "We"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "wish"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "G4",
+          "syllable" : "you"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "a"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "G4",
+          "syllable" : "mer"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "F#4",
+          "syllable" : "ry"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "Christ"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "mas"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "we"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "A4",
+          "syllable" : "wish"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "you"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "B4",
+          "syllable" : "a"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "mer"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "G4",
+          "syllable" : "ry"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "F#4",
+          "syllable" : "Christ"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "D4",
+          "syllable" : "mas"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "D4",
+          "syllable" : "we"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "B4",
+          "syllable" : "wish"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "B4",
+          "syllable" : "you"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "C5",
+          "syllable" : "a"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "B4",
+          "syllable" : "mer"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "ry"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "Christ"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "mas"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "D4",
+          "syllable" : "and"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "D4",
+          "syllable" : "a"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "hap"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "A4",
+          "syllable" : "py"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "F#4",
+          "syllable" : "New"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 2,
+          "pitch" : "G4",
+          "syllable" : "Year"
+        }
+      ],
+      "rest" : 1
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "D4",
+          "syllable" : "Good"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "tid"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "ings"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "we"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 2,
+          "pitch" : "F#4",
+          "syllable" : "bring"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "F#4",
+          "syllable" : "for"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "G4",
+          "syllable" : "you"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "F#4",
+          "syllable" : "and"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "your"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 2,
+          "pitch" : "D4",
+          "syllable" : "kin"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "A4",
+          "syllable" : "We"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "B4",
+          "syllable" : "wish"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "you"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "A4",
+          "syllable" : "a"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "G4",
+          "syllable" : "mer"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "G4",
+          "syllable" : "ry"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "D5",
+          "syllable" : "Christ"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "D4",
+          "syllable" : "mas"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "D4",
+          "syllable" : "and"
+        },
+        {
+          "beats" : 0.5,
+          "pitch" : "D4",
+          "syllable" : "a"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 1,
+          "pitch" : "E4",
+          "syllable" : "hap"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "A4",
+          "syllable" : "py"
+        },
+        {
+          "beats" : 1,
+          "pitch" : "F#4",
+          "syllable" : "New"
+        }
+      ]
+    },
+    {
+      "notes" : [
+        {
+          "beats" : 2,
+          "pitch" : "G4",
+          "syllable" : "Year"
+        }
+      ],
+      "rest" : 1
+    }
+  ],
+  "playbackOrder" : [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17
+  ],
+  "title" : "We Wish You a Merry Christmas",
+  "version" : 1
+}

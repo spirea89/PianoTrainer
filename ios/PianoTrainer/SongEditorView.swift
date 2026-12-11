@@ -13,6 +13,7 @@ struct SongEditorView: View {
  @State private var redo: [SongEditSnapshot] = []
  @State private var operation = UUID()
  @State private var visible = false
+ @State private var showReview = true
  @StateObject private var audition = SongAudioPlayer()
  let tempo: Double
  let articulation: PlaybackArticulation
@@ -33,7 +34,7 @@ struct SongEditorView: View {
        ForEach(SongKey.allCases,id: \.self) { Text($0.rawValue).tag($0) }
       }
       Picker("Meter",selection:Binding(get:{draft.beatsPerBar},set:{ value in change { $0.beatsPerBar = value } })) {
-       Text("3/4").tag(3); Text("4/4").tag(4)
+       Text("2/4").tag(2); Text("3/4").tag(3); Text("4/4").tag(4)
       }
      }.pickerStyle(.menu)
      HStack {
@@ -42,14 +43,22 @@ struct SongEditorView: View {
       Spacer()
       Button(audition.isPlaying || audition.isPreparing ? "Stop" : "Preview",systemImage:audition.isPlaying ? "stop.fill" : "play.fill") { preview() }.disabled(draft.notes.isEmpty)
      }.buttonStyle(.bordered)
+     if !draft.reviewNotes.isEmpty {
+      DisclosureGroup("Review transcription (\(draft.reviewNotes.count) comments)",isExpanded:$showReview) {
+       VStack(alignment:.leading,spacing:8) {
+        Text("Compare this draft with the photo before Apply. Recognition may be wrong.").font(.callout.bold())
+        ForEach(draft.reviewNotes.indices,id: \.self) { Text("• \(draft.reviewNotes[$0])").font(.callout) }
+       }.padding(.top,8)
+      }.foregroundStyle(.orange)
+     }
      Text("Tap a note on the staff to edit it.").font(.callout).foregroundStyle(.secondary)
      SongEditStaff(draft:draft,selectedID:selectedID) { selectedID = $0 }
      if let note = selected {
       VStack(alignment:.leading,spacing:14) {
-       Text("Selected: \(Key(midi:note.midi).practiceName)").font(.headline)
+       Text("Selected: \(Key(midi:note.midi).practiceName(in:draft.keySignature))").font(.headline)
        HStack {
         Picker("Note",selection:Binding(get:{selected?.midi ?? 60},set:{ value in update(midi:value) })) {
-         ForEach(21...108,id: \.self) { midi in Text(Key(midi:midi).practiceName).tag(midi) }
+         ForEach(21...108,id: \.self) { midi in Text(Key(midi:midi).practiceName(in:draft.keySignature)).tag(midi) }
         }.pickerStyle(.menu)
         Spacer()
         Button("Lower",systemImage:"minus") { update(midi:note.midi-1) }.labelStyle(.iconOnly).disabled(note.midi == 21)
@@ -58,10 +67,20 @@ struct SongEditorView: View {
        Picker("Duration",selection:Binding(get:{selected?.beats ?? 1},set:{ value in update(beats:value) })) {
         ForEach(SongNoteDuration.allCases,id: \.rawValue) { Text($0.title).tag($0.rawValue) }
        }.pickerStyle(.menu)
+       HStack {
+        Text("Rest before").font(.callout)
+        Spacer()
+        Picker("Rest before",selection:Binding(get:{selected?.restBefore ?? 0},set:{ value in update(restBefore:value) })) {
+         Text("No rest").tag(0.0)
+         ForEach(SongNoteDuration.allCases,id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+        }.pickerStyle(.menu).labelsHidden()
+       }
+       Toggle("Tie from previous note",isOn:Binding(get:{selected?.tiedFromPrevious ?? false},set:{ value in update(tiedFromPrevious:value) }))
+        .disabled(!draft.canTie(selectedID))
        TextField("Lyric or syllable (optional)",text:Binding(get:{selected?.syllable ?? ""},set:{ value in update(syllable:value) })).textFieldStyle(.roundedBorder)
        if let bar = draft.bar(for:selectedID) {
-        let beats = bar.notes.reduce(0) { $0+$1.beats }+bar.rest
-        Text("This bar: \(beats.formatted()) \(beats == 1 ? "beat" : "beats") · Meter: \(draft.beatsPerBar)/4\(bar.rest > 0 ? " · Includes \(bar.rest.formatted()) beat of rest" : "")")
+        let beats = bar.notes.reduce(0) { $0+$1.beats+$1.restBefore }+bar.rest
+        Text("Bar \((draft.measures.firstIndex(where:{ $0.id == bar.id }) ?? 0)+1), note \((bar.notes.firstIndex(where:{ $0.id == selectedID }) ?? 0)+1): \(beats.formatted()) \(beats == 1 ? "beat" : "beats") · Meter: \(draft.beatsPerBar)/4\(bar.rest > 0 ? " · Includes \(bar.rest.formatted()) beat of rest" : "")")
          .font(.caption).foregroundStyle(beats > Double(draft.beatsPerBar) ? Color.orange : Color.secondary)
        }
        HStack {
@@ -103,9 +122,9 @@ struct SongEditorView: View {
   if undo.count > 60 { undo.removeFirst(undo.count-60) }
   redo = []; edit(&draft)
  }
- private func update(midi: Int? = nil,beats: Double? = nil,syllable: String? = nil) {
+ private func update(midi: Int? = nil,beats: Double? = nil,syllable: String? = nil,restBefore: Double? = nil,tiedFromPrevious: Bool? = nil) {
   guard let id = selectedID else { return }
-  change { $0.update(id,midi:midi,beats:beats,syllable:syllable) }
+  change { $0.update(id,midi:midi,beats:beats,syllable:syllable,restBefore:restBefore,tiedFromPrevious:tiedFromPrevious) }
  }
  private func insert(before: Bool) {
   let current = selected, id = selectedID
@@ -136,7 +155,8 @@ private struct SongEditStaff: View {
  let selectedID: Int?
  let onSelect: (Int) -> Void
  private let slot = 92.0
- private var geometry: (bottom: Double,height: Double) { ScoreInk.bounds(draft.notes.map(\.midi)) }
+ private var header: Double { (draft.notes.first?.restBefore ?? 0) > 0 ? 132 : 92 }
+ private var geometry: (bottom: Double,height: Double) { ScoreInk.bounds(draft.notes.map(\.midi),keySignature:draft.keySignature) }
  var body: some View {
   if draft.notes.isEmpty {
    ContentUnavailableView("No notes yet",systemImage:"music.note",description:Text("Add a note to begin your song.")).frame(height:220)
@@ -146,18 +166,20 @@ private struct SongEditStaff: View {
      ZStack(alignment:.topLeading) {
       Canvas { context,size in
        let bottom = geometry.bottom
-       ScoreInk.staff(context,width:size.width,bottom:bottom,signature:draft.keySignature == .gMajor)
+       ScoreInk.staff(context,width:size.width,bottom:bottom,signature:draft.keySignature != .cMajor,keySignature:draft.keySignature)
        context.draw(Text("\(draft.beatsPerBar)\n4").font(.system(size:19,weight:.semibold)),at:CGPoint(x:76,y:bottom-30))
        let annotations = SongNotation.accidentalChanges(measures:draft.measures,key:draft.keySignature)
        let ends = Set(draft.measures.compactMap { $0.notes.last?.id })
-       let rests = Set(draft.measures.filter { $0.rest > 0 }.compactMap { $0.notes.last?.id })
+       let rests = Dictionary(uniqueKeysWithValues:draft.measures.filter { $0.rest > 0 }.compactMap { bar in bar.notes.last.map { ($0.id,bar.rest) } })
        for (index,note) in draft.notes.enumerated() {
-        let x = 120+Double(index)*slot
+        let x = header+28+Double(index)*slot
         if note.id == selectedID { context.fill(Path(roundedRect:CGRect(x:x-24,y:8,width:48,height:size.height-16),cornerRadius:8),with:.color(.orange.opacity(0.2))) }
         ScoreInk.note(context,midi:note.midi,x:x,bottom:bottom,beats:note.beats,color:note.id == selectedID ? .indigo : .primary,keySignature:draft.keySignature,annotation:annotations[note.id])
         context.draw(Text(note.syllable).font(.system(size:11)),at:CGPoint(x:x,y:size.height-36))
-        context.draw(Text(Key(midi:note.midi).practiceName).font(.system(size:11)).foregroundColor(.secondary),at:CGPoint(x:x,y:size.height-17))
-        if rests.contains(note.id) { context.draw(Text("𝄽").font(.system(size:28)),at:CGPoint(x:x+38,y:bottom-30)) }
+        context.draw(Text(Key(midi:note.midi).practiceName(in:draft.keySignature)).font(.system(size:11)).foregroundColor(.secondary),at:CGPoint(x:x,y:size.height-17))
+        ScoreInk.rest(context,beats:note.restBefore,x:x-43,bottom:bottom)
+        if let rest = rests[note.id] { ScoreInk.rest(context,beats:rest,x:x+38,bottom:bottom) }
+        if note.tiedFromPrevious && index > 0 { ScoreInk.tie(context,from:x-slot+12,to:x-12,y:ScoreInk.y(note.midi,bottom:bottom,keySignature:draft.keySignature)+17) }
         if ends.contains(note.id) {
          var bar = Path(); bar.move(to:CGPoint(x:x+62,y:bottom-60)); bar.addLine(to:CGPoint(x:x+62,y:bottom))
          context.stroke(bar,with:.color(.secondary),lineWidth:1)
@@ -165,15 +187,15 @@ private struct SongEditStaff: View {
        }
       }.accessibilityHidden(true)
       HStack(spacing:0) {
-       Color.clear.frame(width:92)
+       Color.clear.frame(width:header)
        ForEach(draft.notes) { note in
         Button { onSelect(note.id) } label: { Color.clear.frame(width:slot,height:geometry.height).contentShape(Rectangle()) }
          .buttonStyle(.plain).id(note.id)
-         .accessibilityLabel("\(Key(midi:note.midi).practiceName), \(SongNoteDuration(rawValue:note.beats)?.title ?? "note")\(note.id == selectedID ? ", selected" : "")")
+         .accessibilityLabel("\(Key(midi:note.midi).practiceName(in:draft.keySignature)), \(SongNoteDuration(rawValue:note.beats)?.title ?? "note")\(note.id == selectedID ? ", selected" : "")")
        }
        Color.clear.frame(width:90)
       }
-     }.frame(width:182+Double(draft.notes.count)*slot,height:geometry.height)
+     }.frame(width:header+90+Double(draft.notes.count)*slot,height:geometry.height)
     }.onChange(of:selectedID) { _, value in if let value { withAnimation { reader.scrollTo(value,anchor:.center) } } }
    }.frame(height:geometry.height).background(.indigo.opacity(0.035),in:RoundedRectangle(cornerRadius:14))
   }

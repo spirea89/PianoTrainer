@@ -1,0 +1,62 @@
+import SwiftUI
+import UIKit
+
+enum SongImportRoute: String, Identifiable {
+ case photoHelp, paste
+ var id: String { rawValue }
+}
+struct PhotoSongHelpView: View {
+ @Environment(\.dismiss) private var dismiss
+ @State private var copied = false
+ var body: some View {
+  NavigationStack {
+   ScrollView {
+    VStack(alignment:.leading,spacing:18) {
+     Text("Photo → ChatGPT → song").font(.title2.bold())
+     Text("1. Take a clear, upright photo of the whole score. For multiple pages, include them in reading order.")
+     Text("2. Attach the photo in ChatGPT and paste the transcription prompt below. Ask for a song.pianotrainer.json file, or copy its JSON response.")
+     Text("3. Return to Songs → Import song. Choose From Files or Paste JSON. The transcription opens directly in the editor; compare it with your sheet before Apply.")
+     Button(copied ? "Prompt copied" : "Copy ChatGPT prompt",systemImage:"doc.on.doc") {
+      UIPasteboard.general.string = SongFile.transcriptionPrompt; copied = true
+     }.buttonStyle(.borderedProminent)
+     Text("This route uses ChatGPT outside the app. PianoTrainer does not upload photos or contact an AI service. Automatic in-app camera recognition is not implemented.").font(.callout).foregroundStyle(.secondary)
+     Text("Start with one clear upper-staff melody. Accompaniment and chords are not tracked; unclear readings should be marked for review.").font(.callout).foregroundStyle(.secondary)
+     DisclosureGroup("Show transcription prompt") {
+      Text(SongFile.transcriptionPrompt).font(.system(.caption,design:.monospaced)).textSelection(.enabled).padding(.top)
+     }
+    }.padding()
+   }.navigationTitle("Photo to song").navigationBarTitleDisplayMode(.inline)
+    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
+  }
+ }
+}
+struct PasteSongView: View {
+ @Environment(\.dismiss) private var dismiss
+ @State private var text = ""
+ @State private var error: String?
+ let onImport: (ImportedSong) -> Void
+ var body: some View {
+  NavigationStack {
+   ScrollView {
+    VStack(alignment:.leading,spacing:16) {
+     Text("Paste the JSON returned by ChatGPT. It will open as a draft for review; importing does not immediately replace or play a song.").font(.callout)
+     PasteButton(payloadType:String.self) { values in if let first = values.first { text = first; error = nil } }
+     TextEditor(text:$text).font(.system(.caption,design:.monospaced)).autocorrectionDisabled().textInputAutocapitalization(.never)
+      .frame(minHeight:320).padding(6).overlay(RoundedRectangle(cornerRadius:8).stroke(.secondary.opacity(0.4)))
+      .accessibilityLabel("Song JSON")
+     if let error { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+     Text("Only the song data is read. Review notes and uncertain guesses appear in the editor.").font(.caption).foregroundStyle(.secondary)
+    }.padding()
+   }.navigationTitle("Import JSON").navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+     ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
+     ToolbarItem(placement:.confirmationAction) {
+      Button("Review") {
+       do { onImport(try SongFile.decode(Data(text.utf8))) }
+       catch { self.error = error.localizedDescription }
+      }.disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+     }
+    }
+  }
+ }
+}

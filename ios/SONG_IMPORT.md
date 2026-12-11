@@ -1,0 +1,40 @@
+# Sheet photo to editable song
+
+Open **Songs → Import song → Photo with ChatGPT**, copy the prompt, and attach your photo in ChatGPT. Use the resulting JSON through **From Files** or **Paste JSON**. Import opens a new editor draft with review comments. Check notes and rhythms against the photograph, preview it, then Apply. Cancel leaves the library unchanged.
+
+Photograph the page upright and flat, with good light and all staff lines visible. A separate close photo of each page works better than a distant spread. Start with the upper-staff melody; accompaniment and simultaneous chords are not supported. The app does not perform camera recognition or upload photos itself.
+
+## Version 1 format
+
+```json
+{
+  "version": 1,
+  "title": "My melody",
+  "keySignature": "C major",
+  "beatsPerBar": 3,
+  "measures": [
+    {"notes": [
+      {"pitch": "G4", "beats": 1.5},
+      {"pitch": "A4", "beats": 0.5, "uncertain": true},
+      {"pitch": "G4", "beats": 1}
+    ]},
+    {"notes": [{"pitch": "E4", "beats": 3}]}
+  ],
+  "playbackOrder": [0, 1],
+  "reviewNotes": ["Check the second note against the photo."]
+}
+```
+
+- Scientific pitches use middle C = C4, within A0–C8. Sharps/flats are accepted, including F#4 and Bb4. Pitch spelling is normalized for display; unsupported flat spellings produce a review comment.
+- Supported signatures: C major, F major, G major. Supported meters: 2/4, 3/4, 4/4 (`beatsPerBar` 2, 3, 4). Other keys need explicit accidental pitches and a review explanation with a C-major display header. Other meters require a supported excerpt.
+- `beats` uses quarter-note units: 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4. Each note can have optional `syllable`, `restBefore` (same durations or 0), `uncertain`, and `tiedFromPrevious`.
+- A tie joins the previous played note of the same pitch, with no rest. The first imported note cannot continue a missing note. Ties sustain during playback, including non-legato, and do not require another strike in practice.
+- A measure may have a trailing `rest`. Rest-only measures are currently unsupported; consolidate silence into an adjacent supported rest, or import a shorter excerpt. No silent omissions should be made during transcription.
+- Optional `playbackOrder` contains zero-based measure indices for repeats. Omit it to play written bars in order. Optional `reviewNotes` hold uncertainty comments.
+- Limits: UTF-8 JSON, 1 MB, 128 measures, 256 written notes, 512 played notes, 256 playback-order entries, 256 total played beats including rests. Split longer music into parts. Invalid files show an error without replacing the current song.
+
+The app imports data only; it does not execute content or follow URLs in the file. Imported songs are session-only and reset when the app backgrounds. Save the JSON externally to reuse it.
+
+## Examples
+
+`Examples/christmas.pianotrainer.json` is the complete built-in melody regression example. `o-brad-frumos-opening.pianotrainer.json` contains the pickup and first two full bars only; `silent-night-opening.pianotrainer.json` contains the first four bars only. Both photo examples are manually transcribed right-hand excerpts for reviewing the workflow, not complete scores.

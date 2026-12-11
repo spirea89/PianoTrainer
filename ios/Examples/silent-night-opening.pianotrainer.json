@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "title": "Silent Night — opening excerpt",
+  "keySignature": "C major",
+  "beatsPerBar": 3,
+  "measures": [
+    {
+      "notes": [
+        {
+          "pitch": "G4",
+          "beats": 1.5
+        },
+        {
+          "pitch": "A4",
+          "beats": 0.5
+        },
+        {
+          "pitch": "G4",
+          "beats": 1
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "E4",
+          "beats": 3
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "G4",
+          "beats": 1.5
+        },
+        {
+          "pitch": "A4",
+          "beats": 0.5
+        },
+        {
+          "pitch": "G4",
+          "beats": 1
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "E4",
+          "beats": 3
+        }
+      ]
+    }
+  ],
+  "reviewNotes": [
+    "First four bars only; the remainder of both pages is not included in this example.",
+    "Upper-staff melody only; left-hand accompaniment is omitted.",
+    "Manually transcribed from the supplied two-page photo. Compare the draft with the original before Apply."
+  ]
+}

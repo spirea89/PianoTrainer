@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 @MainActor final class SongAudioPlayer: ObservableObject {
  @Published private(set) var isPlaying = false
@@ -63,7 +64,8 @@ import AVFoundation
       let cursor = repeats ? seconds.truncatingRemainder(dividingBy:plan.duration) : seconds
       let cycle = repeats ? Int(seconds/plan.duration) : 0
       if let note = plan.position(at:cursor), self.position != note || cycle != lastCycle {
-       self.position = note; self.strikeSerial += 1
+       self.position = note
+       if cycle != lastCycle || !plan.isTiedContinuation(at:note) { self.strikeSerial += 1 }
       }
       lastCycle = cycle
       let pressed = plan.pressedKeys(at:cursor)
@@ -93,6 +95,12 @@ struct SongsView: View {
  @State private var songIndex = 0
  @State private var editorDraft: SongDraft?
  @State private var editingIndex: Int?
+ @State private var importRoute: SongImportRoute?
+ @State private var showFileImport = false
+ @State private var pendingImport: ImportedSong?
+ @State private var importError: String?
+ @State private var importing = false
+ @State private var importGeneration = UUID()
  private var song: PracticeSong { library.indices.contains(songIndex) ? library[songIndex] : .christmas }
  @State private var practice = SongPractice(notes: PracticeSong.christmas.playback)
  @State private var lesson = SongLesson()
@@ -142,6 +150,7 @@ struct SongsView: View {
       Button("Edit song",systemImage:"pencil") { openEditor(new:false) }
       Button("New song",systemImage:"plus") { openEditor(new:true) }
      }.buttonStyle(.bordered)
+     if importing { ProgressView("Reading song file…") }
      if lesson.phase == .demonstration {
       Label("App’s turn — listen",systemImage:"speaker.wave.2.fill").font(.headline).foregroundStyle(.indigo)
      } else if lesson.phase == .yourTurn {
@@ -176,7 +185,7 @@ struct SongsView: View {
       SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
        strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn && feedback.note != nil ? feedback.strikeSerial : nil),
        currentMidi:player.isPlaying ? player.position.flatMap { song.playback.indices.contains($0) ? song.playback[$0].midi : nil } : feedback.note?.midi,
-       correct:lesson.phase == .yourTurn ? feedback.note?.correct : nil)
+       correct:lesson.phase == .yourTurn ? feedback.note?.correct : nil,keySignature:song.keySignature)
      }
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
@@ -224,10 +233,10 @@ struct SongsView: View {
       Label("\(selection == nil ? "Song" : "Passage") complete! Well played!",systemImage:"star.fill").foregroundStyle(.green).font(.headline)
      } else if let note = practice.current {
       HStack(alignment:.top) {
-       Label(lesson.phase == .yourTurn ? "Your turn: \(Key(midi:note.midi).practiceName)" : "Play \(Key(midi:note.midi).practiceName)",systemImage:"music.note").foregroundStyle(.indigo)
+       Label(lesson.phase == .yourTurn ? "Your turn: \(Key(midi:note.midi).practiceName(in:song.keySignature))" : "Play \(Key(midi:note.midi).practiceName(in:song.keySignature))",systemImage:"music.note").foregroundStyle(.indigo)
        Spacer()
        if let wrong = practice.wrongMidi {
-        Label("Heard \(Key(midi:wrong).practiceName)",systemImage:"xmark.circle.fill").foregroundStyle(.red)
+        Label("Heard \(Key(midi:wrong).practiceName(in:song.keySignature))",systemImage:"xmark.circle.fill").foregroundStyle(.red)
        }
       }.font(.headline)
      }
@@ -240,6 +249,15 @@ struct SongsView: View {
      Text("Play one note at a time. Repeated notes need release or a fresh strike. Practice waits for you; Listen follows the printed note lengths and rests.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
    }.navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+     ToolbarItem(placement:.topBarTrailing) {
+      Menu {
+       Button("From Files",systemImage:"folder") { stopAndReset(); showFileImport = true }
+       Button("Paste JSON",systemImage:"doc.on.clipboard") { stopAndReset(); importRoute = .paste }
+       Button("Photo with ChatGPT",systemImage:"camera") { stopAndReset(); importRoute = .photoHelp }
+      } label: { Label("Import song",systemImage:"square.and.arrow.down") }
+     }
+    }
   }
   .onChange(of:audio.frame) { _, _ in
    guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
@@ -264,7 +282,7 @@ struct SongsView: View {
   .onChange(of:articulation) { _, _ in if lesson.phase == .demonstration { pauseLesson() } else { player.stop() } }
   .onChange(of:scenePhase) { _, phase in
    if phase == .background {
-    pauseLesson(); editorDraft = nil; editingIndex = nil; songIndex = 0; library = [.christmas]; resetSongSelection()
+    pauseLesson(); importGeneration = UUID(); importing = false; pendingImport = nil; importError = nil; importRoute = nil; showFileImport = false; editorDraft = nil; editingIndex = nil; songIndex = 0; library = [.christmas]; resetSongSelection()
    }
   }
   .onAppear {
@@ -279,6 +297,16 @@ struct SongsView: View {
     editingIndex = nil; applyEditedSong(created.song())
     print("EDITOR CHECK library=\(library.count == 2) newActive=\(song.title == "Created melody" && song.playback.count == 2) priorPreserved=\(library[0].playback.first?.midi == 64) selectionCleared=\(selection == nil)")
    }
+   if CommandLine.arguments.contains("--preview-import-song") {
+    let json = """
+    {"version":1,"title":"Photo draft — review first","keySignature":"F major","beatsPerBar":2,"measures":[{"notes":[{"pitch":"Bb4","beats":0.75,"uncertain":true},{"pitch":"Bb4","beats":0.25,"tiedFromPrevious":true},{"pitch":"C5","beats":1}]}],"reviewNotes":["Upper-staff melody only. Check it against the photo before Apply."]}
+    """
+    if let result = try? SongFile.decode(Data(json.utf8)) {
+     pendingImport = result; presentPendingImport()
+     print("IMPORT CHECK editorOpened=\(editorDraft != nil) libraryUnchanged=\(library.count == 1) reviewComments=\(editorDraft?.reviewNotes.count ?? 0)")
+    }
+   }
+   if CommandLine.arguments.contains("--preview-photo-help") { importRoute = .photoHelp }
    if CommandLine.arguments.contains("--preview-song-editor") { openEditor(new:false) }
    if CommandLine.arguments.contains("--preview-new-song") { openEditor(new:true) }
    if CommandLine.arguments.contains("--preview-song-passage") {
@@ -348,6 +376,44 @@ struct SongsView: View {
   .sheet(item:$editorDraft) { draft in
    SongEditorView(initial:draft,tempo:bpm,articulation:articulation,onApply:applyEditedSong).presentationDetents([.large])
   }
+  .sheet(item:$importRoute,onDismiss:presentPendingImport) { route in
+   if route == .photoHelp { PhotoSongHelpView() }
+   else { PasteSongView { result in pendingImport = result; importRoute = nil } }
+  }
+  .fileImporter(isPresented:$showFileImport,allowedContentTypes:[.json,.plainText]) { result in
+   switch result {
+   case .success(let url): importFile(url)
+   case .failure(let error):
+    if (error as NSError).code != NSUserCancelledError { importError = error.localizedDescription }
+   }
+  }
+  .alert("Cannot import song",isPresented:Binding(get:{importError != nil},set:{ if !$0 { importError = nil } })) {
+   Button("OK") { importError = nil }
+  } message: { Text(importError ?? "") }
+ }
+ private func importFile(_ url: URL) {
+  guard scenePhase != .background else { return }
+  let id = UUID(); importGeneration = id; importing = true
+  Task {
+   do {
+    let result = try await Task.detached(priority:.userInitiated) { try SongFile.read(url) }.value
+    guard importGeneration == id else { return }
+    importing = false; pendingImport = result
+    // Let the Files picker finish dismissing before presenting the editor.
+    try? await Task.sleep(for:.milliseconds(250))
+    guard importGeneration == id else { return }
+    presentPendingImport()
+   } catch {
+    guard importGeneration == id else { return }
+    importing = false; importError = error.localizedDescription
+   }
+  }
+ }
+ private func presentPendingImport() {
+  guard importRoute == nil, editorDraft == nil, !showFileImport, scenePhase != .background, let result = pendingImport else { return }
+  pendingImport = nil; stopAndReset(); editingIndex = nil
+  var draft = SongDraft(song:result.song); draft.reviewNotes = result.reviewNotes
+  editorDraft = draft
  }
  private func applyEditedSong(_ updated: PracticeSong) {
   if let index = editingIndex, library.indices.contains(index) { library[index] = updated }
@@ -355,6 +421,7 @@ struct SongsView: View {
   editorDraft = nil; editingIndex = nil; resetSongSelection()
  }
  private func openEditor(new: Bool) {
+  importGeneration = UUID(); importing = false; pendingImport = nil
   stopAndReset(); marking = false; firstMark = nil; markerMessage = nil
   editingIndex = new ? nil : songIndex
   editorDraft = new ? SongDraft() : SongDraft(song:song)
@@ -438,17 +505,18 @@ struct SongsView: View {
 // key signature. Other accidentals are explicit, including a natural F heard.
 enum ScoreInk {
  static let spacing = 15.0
- static func y(_ midi: Int, bottom: Double) -> Double {
+ static func y(_ midi: Int, bottom: Double,keySignature: SongKey = .gMajor) -> Double {
   let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
-  return bottom - Double((midi / 12 - 1) * 7 + steps[midi % 12] - 30) * spacing / 2
+  let pitch = SongNotation.naturalPitch(midi,key:keySignature)
+  return bottom - Double((pitch / 12 - 1) * 7 + steps[pitch % 12] - 30) * spacing / 2
  }
- static func bounds(_ midis: [Int]) -> (bottom: Double,height: Double) {
-  let offsets = midis.map { y($0,bottom:136) }
+ static func bounds(_ midis: [Int],keySignature: SongKey = .gMajor) -> (bottom: Double,height: Double) {
+  let offsets = midis.map { y($0,bottom:136,keySignature:keySignature) }
   let shift = -min(0,(offsets.min() ?? 136)-50)
   let bottom = 136+shift
   return (bottom,max(220,max(bottom,(offsets.max() ?? 136)+shift)+75))
  }
- static func staff(_ context: GraphicsContext, width: Double, bottom: Double, signature: Bool = true) {
+ static func staff(_ context: GraphicsContext, width: Double, bottom: Double, signature: Bool = true,keySignature: SongKey = .gMajor) {
   var lines = Path()
   for i in 0..<5 {
    let y = bottom - Double(i)*spacing
@@ -456,10 +524,22 @@ enum ScoreInk {
   }
   context.stroke(lines, with: .color(.secondary.opacity(0.7)), lineWidth: 1)
   context.draw(Text("𝄞").font(.system(size: 58)), at: CGPoint(x: 28, y: bottom-27))
-  if signature { context.draw(Text("♯").font(.system(size: 25)), at: CGPoint(x: 55, y: bottom-60)) }
+  if signature { context.draw(Text(keySignature == .fMajor ? "♭" : "♯").font(.system(size:25)),at:CGPoint(x:55,y:bottom-(keySignature == .fMajor ? 30 : 60))) }
+ }
+ static func rest(_ context: GraphicsContext,beats: Double,x: Double,bottom: Double) {
+  guard beats > 0 else { return }
+  let value = SongNoteDuration(rawValue:beats) ?? .quarter
+  let symbol = value.baseBeats == 4 ? "𝄻" : (value.baseBeats == 2 ? "𝄼" : (value.baseBeats == 0.5 ? "𝄾" : (value.baseBeats == 0.25 ? "𝄿" : "𝄽")))
+  context.draw(Text(symbol).font(.system(size:26)),at:CGPoint(x:x,y:bottom-30))
+  if value.dotted { context.fill(Path(ellipseIn:CGRect(x:x+11,y:bottom-32,width:3,height:3)),with:.color(.primary)) }
+ }
+ static func tie(_ context: GraphicsContext,from: Double,to: Double,y: Double) {
+  var path = Path(); path.move(to:CGPoint(x:from,y:y))
+  path.addQuadCurve(to:CGPoint(x:to,y:y),control:CGPoint(x:(from+to)/2,y:y+14))
+  context.stroke(path,with:.color(.secondary),lineWidth:1.3)
  }
  static func note(_ context: GraphicsContext, midi: Int, x: Double, bottom: Double, beats: Double, color: Color, forceAccidental: Bool = false,keySignature: SongKey = .gMajor,annotation: String? = nil) {
-  let yy = y(midi, bottom: bottom)
+  let yy = y(midi,bottom:bottom,keySignature:keySignature)
   var ledger = Path()
   if yy > bottom { for line in stride(from: bottom+spacing, through: yy+0.1, by: spacing) { ledger.move(to: CGPoint(x:x-14,y:line)); ledger.addLine(to: CGPoint(x:x+14,y:line)) } }
   if yy < bottom-4*spacing { for line in stride(from: bottom-5*spacing, through: yy-0.1, by: -spacing) { ledger.move(to: CGPoint(x:x-14,y:line)); ledger.addLine(to: CGPoint(x:x+14,y:line)) } }
@@ -468,7 +548,7 @@ enum ScoreInk {
   let duration = SongNoteDuration(rawValue:beats) ?? .quarter
   if duration.baseBeats >= 2 { context.stroke(ellipse, with: .color(color), lineWidth: 2) }
   else { context.fill(ellipse, with: .color(color)) }
-  let down = midi >= 71
+  let down = SongNotation.naturalPitch(midi,key:keySignature) >= 71
   let stemX = x + (down ? -9 : 9), end = yy + (down ? 38 : -38)
   if duration.baseBeats < 4 {
    var stem = Path(); stem.move(to:CGPoint(x:stemX,y:yy)); stem.addLine(to:CGPoint(x:stemX,y:end))
@@ -481,8 +561,9 @@ enum ScoreInk {
    }
   }
   if duration.dotted { context.fill(Path(ellipseIn:CGRect(x:x+15,y:yy-3,width:4,height:4)),with:.color(color)) }
-  let fallback: String? = (keySignature == .gMajor && midi % 12 == 5) || (forceAccidental && !SongKeyboardLayout.isBlack(midi)) ? "♮" :
-   ([1,3,8,10].contains(midi % 12) || (midi % 12 == 6 && (keySignature == .cMajor || forceAccidental)) ? "♯" : nil)
+  let natural = SongNotation.naturalPitch(midi,key:keySignature), value = midi-SongNotation.naturalPitch(midi,key:keySignature)
+  let implied = SongNotation.defaultAccidental(natural,key:keySignature)
+  let fallback: String? = value != implied || forceAccidental ? SongNotation.symbol(value) : nil
   let accidental = annotation ?? fallback
   if let accidental { context.draw(Text(accidental).font(.system(size: 22)).foregroundColor(color), at: CGPoint(x:x-22,y:yy)) }
  }
@@ -503,8 +584,8 @@ private struct ContinuousSongStaff: View {
  let onEditBegan: () -> Void
  @State private var draggingCut = false
  private let slot = 110.0
- private let header = 92.0
- private var staffBounds: (bottom: Double,height: Double) { ScoreInk.bounds(song.playback.map(\.midi)+(wrong.map { [$0] } ?? [])) }
+ private var header: Double { (song.playback.first?.restBefore ?? 0) > 0 ? 132 : 92 }
+ private var staffBounds: (bottom: Double,height: Double) { ScoreInk.bounds(song.playback.map(\.midi)+(wrong.map { [$0] } ?? []),keySignature:song.keySignature) }
  private var bottom: Double { staffBounds.bottom }
  private var height: Double { staffBounds.height }
  var body: some View {
@@ -513,11 +594,11 @@ private struct ContinuousSongStaff: View {
     ScrollView(.horizontal) {
      ZStack(alignment: .topLeading) {
       Canvas { context, size in
-       ScoreInk.staff(context,width:size.width,bottom:bottom,signature:song.keySignature == .gMajor)
+       ScoreInk.staff(context,width:size.width,bottom:bottom,signature:song.keySignature != .cMajor,keySignature:song.keySignature)
        context.draw(Text("\(song.beatsPerBar)\n4").font(.system(size: 19, weight: .semibold)), at: CGPoint(x:76,y:bottom-30))
        let annotations = SongNotation.accidentalChanges(measures:song.measures,key:song.keySignature)
        let ends = Set(song.measures.compactMap { $0.notes.last?.id })
-       let rests = Set(song.measures.filter { $0.rest > 0 }.compactMap { $0.notes.last?.id })
+       let rests = Dictionary(uniqueKeysWithValues:song.measures.filter { $0.rest > 0 }.compactMap { bar in bar.notes.last.map { ($0.id,bar.rest) } })
        if let selection {
         let first = header+Double(selection.lowerBound)*slot
         let width = Double(selection.count)*slot
@@ -532,13 +613,15 @@ private struct ContinuousSongStaff: View {
         }
         ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: !included ? .secondary.opacity(0.35) : (!marking && index < position ? .green : (active ? .indigo : .primary)),keySignature:song.keySignature,annotation:annotations[note.id])
         context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:height-36))
-        context.draw(Text(Key(midi: note.midi).practiceName).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:height-17))
+        context.draw(Text(Key(midi: note.midi).practiceName(in:song.keySignature)).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:height-17))
         if ends.contains(note.id) {
          var bar = Path(); bar.move(to: CGPoint(x:x+72,y:bottom-60)); bar.addLine(to: CGPoint(x:x+72,y:bottom))
          context.stroke(bar, with: .color(.secondary), lineWidth: 1)
         }
-        if rests.contains(note.id) {
-         context.draw(Text("𝄽").font(.system(size:28)), at: CGPoint(x:x+50,y:bottom-30))
+        ScoreInk.rest(context,beats:note.restBefore,x:x-43,bottom:bottom)
+        if let rest = rests[note.id] { ScoreInk.rest(context,beats:rest,x:x+50,bottom:bottom) }
+        if note.tiedFromPrevious && index > 0 {
+         ScoreInk.tie(context,from:x-slot+12,to:x-12,y:ScoreInk.y(note.midi,bottom:bottom,keySignature:song.keySignature)+17)
         }
         if active, let wrong {
          ScoreInk.note(context, midi: wrong, x: x+43, bottom: bottom, beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature)
@@ -551,7 +634,7 @@ private struct ContinuousSongStaff: View {
         Button { onMark(index) } label: {
          Color.clear.frame(width:slot,height:height).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(!marking).id(index)
-         .accessibilityLabel("\(index+1): \(Key(midi:song.playback[index].midi).practiceName)\(index == position ? ", play this note" : "")\(selection?.contains(index) == true ? ", in selected passage" : "")")
+         .accessibilityLabel("\(index+1): \(Key(midi:song.playback[index].midi).practiceName(in:song.keySignature))\(index == position ? ", play this note" : "")\(selection?.contains(index) == true ? ", in selected passage" : "")")
          .accessibilityHint(marking ? "Tap to mark the start or end of your passage" : "Use Mark passage to select notes")
        }
        Color.clear.frame(width: geometry.size.width*0.7)
@@ -619,6 +702,7 @@ private struct SongPianoKeyboard: View {
  let strike: Int?
  let currentMidi: Int?
  let correct: Bool?
+ let keySignature: SongKey
  private var keyColor: Color { correct.map { $0 ? .green : .red } ?? .indigo }
  @State private var pulse = false
  private let whiteHeight = 120.0
@@ -628,7 +712,7 @@ private struct SongPianoKeyboard: View {
    HStack {
     Label("Piano keys",systemImage:"pianokeys").font(.caption.bold())
     Spacer()
-    Text(pressed.isEmpty ? "Listen or play to light up keys" : pressed.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + "))
+    Text(pressed.isEmpty ? "Listen or play to light up keys" : pressed.sorted().map { Key(midi:$0).practiceName(in:keySignature) }.joined(separator:" + "))
      .font(.caption).foregroundStyle(pressed.isEmpty ? Color.secondary : keyColor)
    }
    GeometryReader { geometry in
@@ -666,7 +750,7 @@ private struct SongPianoKeyboard: View {
   let fresh = down && pulse && midi == currentMidi
   return VStack(spacing:2) {
    Spacer(minLength:0)
-   Text(Key(midi:midi).solfege).font(.system(size:black ? 8 : 10,weight:.semibold))
+   Text(Key(midi:midi).solfege(in:keySignature)).font(.system(size:black ? 8 : 10,weight:.semibold))
    Text("\(midi/12-1)").font(.system(size:black ? 8 : 9))
   }
   .padding(.bottom,black ? 6 : 8)
@@ -679,7 +763,7 @@ private struct SongPianoKeyboard: View {
   .animation(.easeOut(duration:0.06),value:down)
   .animation(.easeOut(duration:0.06),value:fresh)
   .accessibilityElement(children:.ignore)
-  .accessibilityLabel(Key(midi:midi).practiceName)
+  .accessibilityLabel(Key(midi:midi).practiceName(in:keySignature))
   .accessibilityValue(down ? "Pressed" : "Released")
  }
 }

@@ -15,7 +15,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project ios
 Pitch checks (run from repository root):
 
 ```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/PianoTrainer/Pitch.swift ios/PianoTrainer/SongPractice.swift ios/Tests/main.swift -o /tmp/piano-pitch-tests
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/PianoTrainer/Pitch.swift ios/PianoTrainer/SongPractice.swift ios/PianoTrainer/SongImport.swift ios/Tests/main.swift -o /tmp/piano-pitch-tests
 /tmp/piano-pitch-tests
 ```
 
@@ -51,7 +51,7 @@ Checks cover black/white-key placement (including fa-sharp between fa and sol), 
 
 ## Create and edit songs
 
-In Songs, tap **Edit song** for the current melody or **New song** to start a new one. The editor shows the written score: tap any note, choose its pitch in solfege/octave notation (or use the semitone −/+ controls), change its duration, and optionally edit its lyric/syllable. **Insert before**, **Insert after**, and **Delete selected note** modify the selected bar; **Add bar at end** appends a new bar. Supported durations are sixteenth, eighth, dotted eighth, quarter, dotted quarter, half, dotted half, and whole notes. The staff draws the corresponding heads, stems, flags, dots, and accidental cancellations. C-major and G-major signatures and 3/4 or 4/4 headers are available.
+In Songs, tap **Edit song** for the current melody or **New song** to start a new one. The editor shows the written score: tap any note, choose its pitch in solfege/octave notation (or use the semitone −/+ controls), change its duration, and optionally edit its lyric/syllable. **Insert before**, **Insert after**, and **Delete selected note** modify the selected bar; **Add bar at end** appends a new bar. Supported durations are sixteenth, eighth, dotted eighth, quarter, dotted quarter, half, dotted half, and whole notes. The staff draws the corresponding heads, stems, flags, dots, and accidental cancellations. C-major, F-major, and G-major signatures and 2/4, 3/4, or 4/4 headers are available.
 
 **Undo/Redo** retain up to 60 draft changes. **Preview** auditions the draft using the current listening tempo/articulation. Any edit stops that preview. **Apply** updates the current song or adds a new one to the session song picker; **Cancel** discards the draft. The last note can be deleted while drafting, but Apply/Preview are disabled until another note is added. Repeated bars retain stable written-note IDs: edits, insertions, and deletions affect every occurrence, while playback order and inherited rests stay intact. Removing a bar's last note removes that bar and its rest; Undo can restore it.
 
@@ -147,3 +147,14 @@ Reuse the web app's behavior and solfege conventions as references. Keep iOS cod
 The repository was reviewed at main commit `d28bb1f`. It is a dependency-free browser app, with Supabase loaded from a CDN and a GitHub Pages deployment restricted to `main` pushes. Its detector uses autocorrelation and frame-based acceptance; it has no calibration, sheet recognition, or native app target.
 
 Xcode 27.2 is installed. Commands use an explicit `DEVELOPER_DIR` because the system default still points to standalone command-line tools. Physical-device testing needs signing configured in Xcode.
+
+
+## Import from sheet photos
+
+Songs → Import song → Photo with ChatGPT provides a copyable transcription prompt. Attach a photo in ChatGPT, request the JSON, then use From Files or Paste JSON. Successful imports open a new draft directly in the editor; Apply adds it to the session. Review comments are expanded for checking uncertain notes against the photo. The existing song is preserved when importing or cancelling.
+
+This is photo-assisted transcription through ChatGPT, not automatic camera recognition inside the app. No photos are uploaded by PianoTrainer. Imported songs remain in memory only, following the existing background-reset policy. Keep the original JSON externally if you want to import it again.
+
+See [SONG_IMPORT.md](SONG_IMPORT.md) for the format and limitations. Examples in `Examples/` include a full built-in regression file and explicitly labeled opening excerpts from the supplied O, brad frumos! and Silent Night photos. These excerpts are not complete transcriptions.
+
+The editor supports rests before notes and ties from the previous note. Ties sustain one sound during playback and require one strike in untimed practice. They must join matching pitches without an intervening rest; edits that invalidate a tie remove it.

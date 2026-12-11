@@ -311,5 +311,49 @@ let gAccidentals = SongNotation.accidentalChanges(measures:[accidentalBar],key:.
 check(gAccidentals[0] == nil && gAccidentals[1] == "♮" && gAccidentals[2] == "♯", "Edited F-natural cancels signature and following F-sharp restores it")
 let cAccidentals = SongNotation.accidentalChanges(measures:[accidentalBar],key:.cMajor)
 check(cAccidentals[0] == "♯" && cAccidentals[1] == "♮", "C-major editor renders sharp and natural changes")
+func importFails(_ value: Any) -> Bool {
+ do { _ = try SongFile.decode(JSONSerialization.data(withJSONObject:value)); return false } catch { return true }
+}
+let importedData = try! SongFile.encode(song)
+let imported = try! SongFile.decode(importedData)
+check(imported.song.playback == song.playback, "JSON round trip preserves complete Christmas playback, repeats, and rests")
+check(SongFile.midi("Bb4") == 70 && SongFile.midi("B♭4") == 70 && SongFile.midi("F#4") == 66, "Import accepts standard sharp and flat spellings")
+check(SongFile.midi("C4") == 60 && SongFile.midi("C5") == 72 && SongFile.midi("C0") == nil && SongFile.midi("H4") == nil, "Import octave and pitch range validation")
+var file: [String:Any] = ["version":1,"title":"Photo melody","keySignature":"F major","beatsPerBar":2,"measures":[["notes":[["pitch":"Bb4","beats":0.75,"restBefore":0.5,"uncertain":true],["pitch":"Bb4","beats":0.25,"tiedFromPrevious":true]]]],"reviewNotes":["Check the photo"]]
+let photoSong = try! SongFile.decode(JSONSerialization.data(withJSONObject:file))
+check(photoSong.song.keySignature == .fMajor && photoSong.song.beatsPerBar == 2 && photoSong.song.playback[0].midi == 70, "Photo example imports F major, 2/4, and B-flat")
+check(photoSong.reviewNotes.count == 2 && photoSong.song.playback[0].restBefore == 0.5, "Uncertain notes and leading rests survive import")
+let tiePlan = MelodyPlan(song:photoSong.song,selection:nil,bpm:60,articulation:.nonLegato)
+check(tiePlan.events.count == 3 && tiePlan.pressedKeys(at:0.2).isEmpty, "Leading photo rest remains silent")
+check(tiePlan.soundingDuration(at:1) == 1 && tiePlan.soundingDuration(at:2) == 0, "Tie sustains as one tone even in non-legato mode")
+check(tiePlan.isTiedContinuation(at:1), "Playback cursor knows tied continuation is not another strike")
+var tiePractice = SongPractice(notes:photoSong.song.playback); tiePractice.start()
+for _ in 0..<Recognition.matchingFrames { tiePractice.hear(466.1638,quiet:false,tuning:[:]) }
+check(tiePractice.status == .finished && tiePractice.notesCompleted == 2, "Untimed practice accepts tied notes with one key strike")
+var tieDraft = SongDraft(song:photoSong.song)
+tieDraft.update(0,midi:69)
+check(tieDraft.notes[1].tiedFromPrevious == false, "Editing pitch removes invalid following tie")
+check(SongNotation.naturalPitch(70,key:.fMajor) == 71 && SongNotation.defaultAccidental(71,key:.fMajor) == -1, "F-major staff uses B-flat spelling")
+file["version"] = 2; check(importFails(file), "Unsupported file version is rejected"); file["version"] = 1
+file["playbackOrder"] = [9]; check(importFails(file), "Out-of-range repeat reference is rejected"); file.removeValue(forKey:"playbackOrder")
+file["measures"] = [["notes":[["pitch":"D4","beats":0.3]]]]; check(importFails(file), "Unsupported imported duration is rejected")
+file["measures"] = [["notes":[["pitch":"D4","beats":1,"tiedFromPrevious":true]]]]; check(importFails(file), "First note cannot tie from missing music")
+file["measures"] = [["notes":[["pitch":"D4","beats":1],["pitch":"E4","beats":1,"tiedFromPrevious":true]]]]; check(importFails(file), "Ties cannot connect different pitches")
+file["measures"] = [["notes":[]]]; check(importFails(file), "Unrepresentable rest-only bars produce an error, not silent omissions")
+file["measures"] = [["notes":[["pitch":"C4","beats":4]]]]; file["playbackOrder"] = [Int](repeating:0,count:65)
+check(importFails(file), "Overlong repeated audio is rejected before synthesis")
+let fenced = Data(("```json\n"+String(data:importedData,encoding:.utf8)!+"\n```").utf8)
+check((try? SongFile.decode(fenced).song.playback.count) == 84, "Pasted ChatGPT JSON fences are accepted")
+check((try? SongFile.decode(Data(repeating:32,count:SongFile.maxBytes+1))) == nil, "Oversized import is rejected")
+let longTieSong = PracticeSong(title:"Held ending",measures:[SheetMeasure(id:0,notes:[SheetNote(id:0,midi:60,beats:3,syllable:""),SheetNote(id:1,midi:60,beats:3,syllable:"",tiedFromPrevious:true)],rest:0)],playback:[SheetNote(id:0,midi:60,beats:3,syllable:""),SheetNote(id:1,midi:60,beats:3,syllable:"",tiedFromPrevious:true)])
+let longTie = MelodyPlan(song:longTieSong,selection:nil,bpm:60)
+check(longTie.soundingDuration(at:0) == 6 && longTie.pressedKeys(at:5) == Set([60]), "Silent Night style ending sustains across two dotted half notes")
+if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
+ try! importedData.write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
+}
+for path in CommandLine.arguments.dropFirst() where path.hasSuffix(".json") {
+ do { let imported = try SongFile.decode(Data(contentsOf:URL(fileURLWithPath:path))); check(!imported.song.playback.isEmpty, "Example import: \(path)") }
+ catch { check(false, "Example import failed: \(error)") }
+}
 if failures > 0 { exit(1) }
 print("Passed pitch, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")

@@ -7,6 +7,8 @@ struct Key: Identifiable, Equatable {
  var name: String { ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][midi % 12] + "\(midi / 12 - 1)" }
  var solfege: String { ["do","do♯","re","re♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"][midi % 12] }
  var practiceName: String { "\(solfege) \(midi / 12 - 1)" }
+ func solfege(in key: SongKey) -> String { key == .fMajor && midi % 12 == 10 ? "si♭" : solfege }
+ func practiceName(in key: SongKey) -> String { "\(solfege(in:key)) \(midi/12-1)" }
  var hz: Double { 440 * pow(2, Double(midi - 69) / 12) }
  var black: Bool { [1,3,6,8,10].contains(midi % 12) }
 }

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "title": "O, brad frumos! — opening excerpt",
+  "keySignature": "F major",
+  "beatsPerBar": 2,
+  "measures": [
+    {
+      "notes": [
+        {
+          "pitch": "C4",
+          "beats": 1
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "F4",
+          "beats": 0.75
+        },
+        {
+          "pitch": "F4",
+          "beats": 0.25
+        },
+        {
+          "pitch": "F4",
+          "beats": 1
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "F4",
+          "beats": 1,
+          "tiedFromPrevious": true
+        },
+        {
+          "pitch": "G4",
+          "beats": 1
+        }
+      ]
+    }
+  ],
+  "reviewNotes": [
+    "Opening pickup and first two full bars only; this is not the complete sheet.",
+    "Upper-staff melody only; left-hand accompaniment is omitted.",
+    "Manually transcribed from the supplied angled photo. Compare pitch, octave, and tie with the original before Apply."
+  ]
+}

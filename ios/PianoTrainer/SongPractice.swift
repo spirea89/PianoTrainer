@@ -5,8 +5,10 @@ struct SheetNote: Identifiable, Equatable, Sendable {
  var midi: Int
  var beats: Double
  var syllable: String
+ var restBefore: Double = 0
+ var tiedFromPrevious: Bool = false
 }
-struct SheetMeasure: Identifiable {
+struct SheetMeasure: Identifiable, Sendable {
  let id: Int
  var notes: [SheetNote]
  var rest: Double
@@ -14,6 +16,7 @@ struct SheetMeasure: Identifiable {
 enum SongKey: String, CaseIterable, Sendable {
  case cMajor = "C major"
  case gMajor = "G major"
+ case fMajor = "F major"
 }
 enum SongNoteDuration: Double, CaseIterable, Sendable {
  case sixteenth = 0.25, eighth = 0.5, dottedEighth = 0.75, quarter = 1, dottedQuarter = 1.5, half = 2, dottedHalf = 3, whole = 4
@@ -33,7 +36,7 @@ enum SongNoteDuration: Double, CaseIterable, Sendable {
  var baseBeats: Double { dotted ? rawValue/1.5 : rawValue }
  var flags: Int { baseBeats == 0.25 ? 2 : (baseBeats == 0.5 ? 1 : 0) }
 }
-struct PracticeSong {
+struct PracticeSong: Sendable {
  var beatsPerBar: Int = 3
  var keySignature: SongKey = .gMajor
  let title: String
@@ -112,6 +115,7 @@ struct MelodyEvent: Sendable {
  let start: Double
  let duration: Double
  let midi: Int?
+ var tiedFromPrevious: Bool = false
 }
 struct MelodyPlan: Sendable {
  let events: [MelodyEvent]
@@ -125,7 +129,11 @@ struct MelodyPlan: Sendable {
   var result: [MelodyEvent] = []
   for index in SongPassage.range(selection,count:song.playback.count) {
    let note = song.playback[index], duration = note.beats*secondsPerBeat
-   result.append(MelodyEvent(position:index,start:cursor,duration:duration,midi:note.midi))
+   if note.restBefore > 0 {
+    result.append(MelodyEvent(position:nil,start:cursor,duration:note.restBefore*secondsPerBeat,midi:nil))
+    cursor += note.restBefore*secondsPerBeat
+   }
+   result.append(MelodyEvent(position:index,start:cursor,duration:duration,midi:note.midi,tiedFromPrevious:note.tiedFromPrevious))
    cursor += duration
    if let beats = rests[note.id] {
     result.append(MelodyEvent(position:nil,start:cursor,duration:beats*secondsPerBeat,midi:nil))
@@ -148,14 +156,23 @@ struct MelodyPlan: Sendable {
    return midi
   })
  }
+ private func isTie(_ index: Int) -> Bool {
+  guard index > 0 && events.indices.contains(index) else { return false }
+  let note = events[index], previous = events[index-1]
+  return note.tiedFromPrevious && note.midi != nil && previous.midi == note.midi && abs(previous.start+previous.duration-note.start) < 0.00001
+ }
+ func isTiedContinuation(at position: Int) -> Bool {
+  guard let index = events.firstIndex(where:{ $0.position == position }) else { return false }
+  return isTie(index)
+ }
  func soundingDuration(at index: Int) -> Double {
-  guard events.indices.contains(index), events[index].midi != nil else { return 0 }
-  let event = events[index]
-  guard articulation == .legato else { return event.duration*0.9 }
-  // Connect neighboring notes with a short overlapping release. Never carry
-  // a note into a printed rest or beyond the selected passage.
-  let hasNextNote = index+1 < events.count && events[index+1].midi != nil
-  return event.duration + (hasNextNote ? min(0.03,events[index+1].duration*0.1) : 0)
+  guard events.indices.contains(index), events[index].midi != nil, !isTie(index) else { return 0 }
+  var end = index, duration = events[index].duration
+  while end+1 < events.count && isTie(end+1) { end += 1; duration += events[end].duration }
+  // Ties sustain fully in both styles. Articulation affects separate notes.
+  guard articulation == .legato else { return end > index ? duration : duration*0.9 }
+  let hasNextNote = end+1 < events.count && events[end+1].midi != nil
+  return duration + (hasNextNote ? min(0.03,events[end+1].duration*0.1) : 0)
  }
  // A small piano-like additive synthesizer. Output is generated in memory;
  // no recordings, downloaded samples, or saved audio files are used.
@@ -233,7 +250,9 @@ struct SongPractice {
   guard stable >= Recognition.matchingFrames else { return false }
   if !correct { wrongMidi = heard; return false }
   lastAcceptedMidi = expected.midi
-  position += 1; wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
+  position += 1
+  while position < range.upperBound && notes[position].tiedFromPrevious && notes[position].midi == expected.midi && notes[position].restBefore == 0 { position += 1 }
+  wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
   if position == range.upperBound {
    completedLoops += 1
    if repeats { position = range.lowerBound }
@@ -327,6 +346,7 @@ struct SongDraft: Identifiable {
  var title: String
  var beatsPerBar: Int
  var keySignature: SongKey
+ var reviewNotes: [String] = []
  private(set) var measures: [SheetMeasure]
  private var order: [Int]
  private var nextNoteID: Int
@@ -349,13 +369,20 @@ struct SongDraft: Identifiable {
   order = [0]; nextNoteID = 1
  }
  var notes: [SheetNote] { measures.flatMap(\.notes) }
+ var playbackMeasureOrder: [Int] {
+  let indices = Dictionary(uniqueKeysWithValues:measures.enumerated().map { ($0.element.id,$0.offset) })
+  return order.compactMap { indices[$0] }
+ }
  func note(_ id: Int?) -> SheetNote? { notes.first { $0.id == id } }
  func bar(for id: Int?) -> SheetMeasure? { measures.first { $0.notes.contains { $0.id == id } } }
- mutating func update(_ id: Int, midi: Int? = nil, beats: Double? = nil, syllable: String? = nil) {
+ mutating func update(_ id: Int, midi: Int? = nil, beats: Double? = nil, syllable: String? = nil, restBefore: Double? = nil, tiedFromPrevious: Bool? = nil) {
   guard let b = measures.firstIndex(where: { $0.notes.contains { $0.id == id } }), let n = measures[b].notes.firstIndex(where: { $0.id == id }) else { return }
   if let midi { measures[b].notes[n].midi = min(108,max(21,midi)) }
   if let beats, SongNoteDuration(rawValue:beats) != nil { measures[b].notes[n].beats = beats }
   if let syllable { measures[b].notes[n].syllable = syllable }
+  if let restBefore, restBefore == 0 || SongNoteDuration(rawValue:restBefore) != nil { measures[b].notes[n].restBefore = restBefore }
+  if let tiedFromPrevious { measures[b].notes[n].tiedFromPrevious = tiedFromPrevious }
+  normalizeTies()
  }
  @discardableResult mutating func insert(relativeTo id: Int?, before: Bool, midi: Int, beats: Double) -> Int {
   let note = SheetNote(id:nextNoteID,midi:min(108,max(21,midi)),beats:SongNoteDuration(rawValue:beats)?.rawValue ?? 1,syllable:"")
@@ -366,7 +393,7 @@ struct SongDraft: Identifiable {
    if measures.isEmpty { measures = [SheetMeasure(id:0,notes:[],rest:0)]; order = [0] }
    measures[measures.count-1].notes.append(note)
   }
-  return note.id
+  normalizeTies(); return note.id
  }
  @discardableResult mutating func delete(_ id: Int) -> Int? {
   let original = notes
@@ -375,6 +402,7 @@ struct SongDraft: Identifiable {
   if measures[b].notes.isEmpty {
    let barID = measures[b].id; measures.remove(at:b); order.removeAll { $0 == barID }
   }
+  normalizeTies()
   let remaining = notes
   return remaining.isEmpty ? nil : remaining[min(index,remaining.count-1)].id
  }
@@ -383,6 +411,21 @@ struct SongDraft: Identifiable {
   let note = SheetNote(id:nextNoteID,midi:min(108,max(21,midi)),beats:1,syllable:"")
   nextNoteID += 1; measures.append(SheetMeasure(id:barID,notes:[note],rest:0)); order.append(barID)
   return note.id
+ }
+ func canTie(_ id: Int?) -> Bool {
+  let all = notes
+  guard let index = all.firstIndex(where: { $0.id == id }), index > 0 else { return false }
+  let note = all[index], previous = all[index-1]
+  guard note.midi == previous.midi && note.restBefore == 0 else { return false }
+  if let bar = bar(for:previous.id), bar.notes.last?.id == previous.id && bar.rest > 0 { return false }
+  return true
+ }
+ private mutating func normalizeTies() {
+  for b in measures.indices {
+   for n in measures[b].notes.indices {
+    if measures[b].notes[n].tiedFromPrevious && !canTie(measures[b].notes[n].id) { measures[b].notes[n].tiedFromPrevious = false }
+   }
+  }
  }
  func song() -> PracticeSong {
   let bars = Dictionary(uniqueKeysWithValues:measures.map { ($0.id,$0) })
@@ -395,16 +438,25 @@ struct SongDraft: Identifiable {
 // Accidentals apply to the rest of a bar, so an edited natural after a sharp
 // (or F-sharp after F-natural in G major) needs an explicit cancellation.
 enum SongNotation {
+ static func naturalPitch(_ midi: Int,key: SongKey) -> Int {
+  if key == .fMajor && midi % 12 == 10 { return midi+1 }
+  return midi-(SongKeyboardLayout.isBlack(midi) ? 1 : 0)
+ }
+ static func defaultAccidental(_ natural: Int,key: SongKey) -> Int {
+  if key == .gMajor && natural % 12 == 5 { return 1 }
+  if key == .fMajor && natural % 12 == 11 { return -1 }
+  return 0
+ }
+ static func symbol(_ value: Int) -> String { value > 0 ? "♯" : (value < 0 ? "♭" : "♮") }
  static func accidentalChanges(measures: [SheetMeasure],key: SongKey) -> [Int:String] {
   var symbols: [Int:String] = [:]
   for bar in measures {
-   var state: [Int:Bool] = [:]
+   var state: [Int:Int] = [:]
    for note in bar.notes {
-    let sharp = SongKeyboardLayout.isBlack(note.midi)
-    let natural = note.midi-(sharp ? 1 : 0)
-    let prior = state[natural] ?? (key == .gMajor && natural % 12 == 5)
-    if sharp != prior { symbols[note.id] = sharp ? "♯" : "♮" }
-    state[natural] = sharp
+    let natural = naturalPitch(note.midi,key:key), accidental = note.midi-natural
+    let prior = state[natural] ?? defaultAccidental(natural,key:key)
+    if accidental != prior { symbols[note.id] = symbol(accidental) }
+    state[natural] = accidental
    }
   }
   return symbols
