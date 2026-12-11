@@ -1,0 +1,109 @@
+{
+  "version": 2,
+  "title": "Two-hand exercise",
+  "keySignature": "C major",
+  "beatsPerBar": 3,
+  "measures": [
+    {
+      "notes": [
+        {
+          "pitch": "E4",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "C3",
+              "hand": "left"
+            }
+          ]
+        },
+        {
+          "pitch": "G4",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "C3",
+              "hand": "left",
+              "tiedFromPrevious": true
+            }
+          ]
+        },
+        {
+          "pitch": "C5",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "C3",
+              "hand": "left",
+              "tiedFromPrevious": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "F4",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "F3",
+              "hand": "left"
+            }
+          ]
+        },
+        {
+          "pitch": "A4",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "F3",
+              "hand": "left",
+              "tiedFromPrevious": true
+            }
+          ]
+        },
+        {
+          "pitch": "C5",
+          "hand": "right",
+          "beats": 1,
+          "chord": [
+            {
+              "pitch": "F3",
+              "hand": "left",
+              "tiedFromPrevious": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "pitch": "G4",
+          "hand": "right",
+          "beats": 3,
+          "chord": [
+            {
+              "pitch": "G3",
+              "hand": "left"
+            },
+            {
+              "pitch": "B3",
+              "hand": "left"
+            },
+            {
+              "pitch": "D4",
+              "hand": "left"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

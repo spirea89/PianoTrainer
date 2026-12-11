@@ -334,7 +334,7 @@ var tieDraft = SongDraft(song:photoSong.song)
 tieDraft.update(0,midi:69)
 check(tieDraft.notes[1].tiedFromPrevious == false, "Editing pitch removes invalid following tie")
 check(SongNotation.naturalPitch(70,key:.fMajor) == 71 && SongNotation.defaultAccidental(71,key:.fMajor) == -1, "F-major staff uses B-flat spelling")
-file["version"] = 2; check(importFails(file), "Unsupported file version is rejected"); file["version"] = 1
+file["version"] = 99; check(importFails(file), "Unsupported file version is rejected"); file["version"] = 1
 file["playbackOrder"] = [9]; check(importFails(file), "Out-of-range repeat reference is rejected"); file.removeValue(forKey:"playbackOrder")
 file["measures"] = [["notes":[["pitch":"D4","beats":0.3]]]]; check(importFails(file), "Unsupported imported duration is rejected")
 file["measures"] = [["notes":[["pitch":"D4","beats":1,"tiedFromPrevious":true]]]]; check(importFails(file), "First note cannot tie from missing music")
@@ -348,6 +348,91 @@ check((try? SongFile.decode(Data(repeating:32,count:SongFile.maxBytes+1))) == ni
 let longTieSong = PracticeSong(title:"Held ending",measures:[SheetMeasure(id:0,notes:[SheetNote(id:0,midi:60,beats:3,syllable:""),SheetNote(id:1,midi:60,beats:3,syllable:"",tiedFromPrevious:true)],rest:0)],playback:[SheetNote(id:0,midi:60,beats:3,syllable:""),SheetNote(id:1,midi:60,beats:3,syllable:"",tiedFromPrevious:true)])
 let longTie = MelodyPlan(song:longTieSong,selection:nil,bpm:60)
 check(longTie.soundingDuration(at:0) == 6 && longTie.pressedKeys(at:5) == Set([60]), "Silent Night style ending sustains across two dotted half notes")
+// Two-hand steps preserve simultaneous playback and collect microphone keys
+// separately, without advancing early or requiring a fixed hand order.
+let twoHandJSON = Data("""
+{"version":2,"title":"Two hands","keySignature":"C major","beatsPerBar":3,"measures":[{"notes":[{"pitch":"E4","beats":1,"hand":"right","chord":[{"pitch":"C3","hand":"left"}]},{"pitch":"G3","beats":1,"hand":"left"},{"pitch":"G4","beats":1,"hand":"right"}]}]}
+""".utf8)
+let twoHands = try! SongFile.decode(twoHandJSON).song
+check(twoHands.playback[0].tones == [HandPitch(midi:64,hand:.right),HandPitch(midi:48,hand:.left)], "Import preserves hand and chord assignment")
+let twoRoundtrip = try! SongFile.decode(SongFile.encode(twoHands)).song
+check(twoRoundtrip.playback == twoHands.playback, "Hand/chord JSON roundtrip")
+let bothPlan = MelodyPlan(song:twoHands,selection:nil,bpm:60)
+check(bothPlan.pressedKeys(at:0.2) == Set([48,64]) && bothPlan.duration == 3, "Chord pitches sound together without extending the step")
+let leftPlan = MelodyPlan(song:twoHands,selection:nil,bpm:60,hands:.left)
+check(leftPlan.pressedKeys(at:0.2) == Set([48]) && leftPlan.pressedKeys(at:2.2).isEmpty && leftPlan.duration == 3, "Hand-only playback preserves the other hand's silent time")
+let twoAudio = bothPlan.samples(rate:8000)
+check(twoAudio.allSatisfy { $0.isFinite && abs($0) <= 0.90001 }, "Mixed chord audio remains finite and unclipped")
+let twoLayout = SongKeyboardLayout(notes:twoHands.playback)
+check(twoLayout.whiteKeys.contains(48) && twoLayout.whiteKeys.contains(67), "Keyboard includes both hands")
+var bothPractice = SongPractice(notes:twoHands.playback); bothPractice.start()
+for _ in 0..<Recognition.matchingFrames { bothPractice.hear(440*pow(2,Double(48-69)/12),quiet:false,tuning:[:]) }
+check(bothPractice.position == 0 && bothPractice.remainingTones.map(\.midi) == [64], "Left key can be answered first; chord waits for right key")
+for _ in 0..<4 { bothPractice.hear(440*pow(2,Double(48-69)/12),quiet:false,tuning:[:]) }
+check(bothPractice.position == 0, "Held/accepted chord key cannot complete remaining notes")
+bothPractice.hear(nil,quiet:true,tuning:[:])
+for _ in 0..<Recognition.matchingFrames { bothPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:]) }
+check(bothPractice.position == 0 && bothPractice.wrongMidi == 65, "Wrong chord key stays red without advancing")
+for _ in 0..<Recognition.matchingFrames { bothPractice.hear(440*pow(2,Double(64-69)/12),quiet:false,tuning:[:]) }
+check(bothPractice.position == 1 && bothPractice.acceptedPitches.isEmpty, "All required chord keys complete exactly one step")
+var leftPractice = SongPractice(notes:twoHands.playback,hands:.left); leftPractice.start()
+for midi in [48,55] { for _ in 0..<Recognition.matchingFrames { leftPractice.hear(440*pow(2,Double(midi-69)/12),quiet:false,tuning:[:]) } }
+check(leftPractice.status == .finished, "Left-only practice skips right-only steps and finishes")
+var rightPractice = SongPractice(notes:twoHands.playback,hands:.right); rightPractice.start()
+for _ in 0..<Recognition.matchingFrames { rightPractice.hear(440*pow(2,Double(64-69)/12),quiet:false,tuning:[:]) }
+check(rightPractice.position == 2, "Right-only practice skips left-only steps")
+var twoDraft = SongDraft(song:twoHands)
+twoDraft.update(0,hand:.left,chord:[HandPitch(midi:52,hand:.right)])
+let newLeftID = twoDraft.insert(relativeTo:1,before:false,midi:53,beats:1,hand:.left)
+check(twoDraft.note(newLeftID)?.hand == .left && twoDraft.song().playback[0].chord.first?.hand == .right, "Editor retains hand/chord edits and inserted hand")
+let duplicateJSON = Data(String(data:twoHandJSON,encoding:.utf8)!.replacingOccurrences(of:"C3",with:"E4").utf8)
+check((try? SongFile.decode(duplicateJSON)) == nil, "Duplicate piano key in a chord is rejected")
+let wrongHandJSON = Data(String(data:twoHandJSON,encoding:.utf8)!.replacingOccurrences(of:"left",with:"middle").utf8)
+check((try? SongFile.decode(wrongHandJSON)) == nil, "Unknown hand is rejected")
+let accidentalHands = SongNotation.toneAccidentals(measures:[SheetMeasure(id:0,notes:[SheetNote(id:0,midi:61,beats:1,syllable:"",hand:.left),SheetNote(id:1,midi:60,beats:1,syllable:"",hand:.left)],rest:0)],key:.cMajor)
+check(accidentalHands[0]?[61] == "♯" && accidentalHands[1]?[60] == "♮", "Bass accidentals cancel within a bar")
+let heldHandJSON = Data("""
+{"version":2,"title":"Hold left, change right","keySignature":"C major","beatsPerBar":3,"measures":[{"notes":[{"pitch":"E4","beats":1,"chord":[{"pitch":"C3","hand":"left"}]},{"pitch":"G4","beats":1,"chord":[{"pitch":"C3","hand":"left","tiedFromPrevious":true}]},{"pitch":"C5","beats":1,"chord":[{"pitch":"C3","hand":"left","tiedFromPrevious":true}]}]}]}
+""".utf8)
+let heldHands = try! SongFile.decode(heldHandJSON).song
+let heldPlan = MelodyPlan(song:heldHands,selection:nil,bpm:60)
+let heldLeft = heldPlan.events.firstIndex { $0.midi == 48 }!
+check(heldPlan.soundingDuration(at:heldLeft) == 3 && heldPlan.pressedKeys(at:1.95) == Set([48]), "Left hand sustains over changing right-hand notes, without non-legato gaps")
+check(!heldPlan.isTiedContinuation(at:1), "New right-hand note still produces an attack beside tied left hand")
+let cutHeld = MelodyPlan(song:heldHands,selection:1...2,bpm:60)
+check(cutHeld.pressedKeys(at:0.2) == Set([48,67]), "Selected passage reattacks a tie that starts outside its boundary")
+var heldPractice = SongPractice(notes:heldHands.playback); heldPractice.start()
+for midi in [48,64,67,72] { for _ in 0..<Recognition.matchingFrames { heldPractice.hear(440*pow(2,Double(midi-69)/12),quiet:false,tuning:[:]) } }
+check(heldPractice.status == .finished, "Practice does not ask for a held left-hand key again while right hand changes")
+var heldLeftPractice = SongPractice(notes:heldHands.playback,hands:.left); heldLeftPractice.start()
+for _ in 0..<Recognition.matchingFrames { heldLeftPractice.hear(440*pow(2,Double(48-69)/12),quiet:false,tuning:[:]) }
+check(heldLeftPractice.status == .finished, "Left-only sustained voice needs one strike")
+var heldDraft = SongDraft(song:heldHands)
+heldDraft.update(0,chord:[HandPitch(midi:50,hand:.left)])
+check(heldDraft.notes[1].chord[0].tiedFromPrevious == false && heldDraft.notes[2].chord[0].tiedFromPrevious, "Editing one chord tone only cancels broken ties")
+check(try! SongFile.decode(SongFile.encode(heldHands)).song.playback == heldHands.playback, "Partial chord ties survive JSON roundtrip")
+
+// A fresh store instance simulates the next app launch. Tests only touch an
+// isolated temporary directory, never the application's real library.
+let libraryDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("PianoSongTests-\(UUID().uuidString)")
+let libraryURL = libraryDirectory.appendingPathComponent("songs.json")
+let testStore = SongLibraryStore(url:libraryURL)
+check((try! testStore.load()) == nil, "First launch has no local library")
+do {
+ try testStore.save([.christmas,twoDraft.song(),heldHands])
+ let reloaded = try SongLibraryStore(url:libraryURL).load()!
+ check(reloaded.count == 3 && reloaded[2].playback == heldHands.playback && reloaded[1].playback == twoDraft.song().playback && reloaded[0].playback == PracticeSong.christmas.playback, "Fresh launch restores songs, chords, hands, and repeat order")
+ try testStore.save([twoHands])
+ check(try testStore.load()?.count == 1, "Deleting a song persists the remaining library")
+ let before = try Data(contentsOf:libraryURL)
+ do { try testStore.save([]); check(false,"Empty invalid archive should fail") } catch {}
+ check(try Data(contentsOf:libraryURL) == before, "Failed save preserves the previous library")
+ try Data("{broken".utf8).write(to:libraryURL)
+ do { _ = try testStore.load(); check(false,"Corrupt archive should fail") } catch {}
+ check(try Data(contentsOf:libraryURL) == Data("{broken".utf8), "Failed load preserves corrupt file for recovery")
+ try FileManager.default.removeItem(at:libraryDirectory)
+} catch { check(false,"Local library roundtrip failed: \(error)") }
+
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! importedData.write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }

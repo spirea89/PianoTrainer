@@ -1,6 +1,6 @@
 # PianoTrainer for iOS
 
-Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented, including in-session song creation and staff editing. Songs includes a manually transcribed right-hand melody of We Wish You a Merry Christmas from the supplied sheet photo. Automatic photo recognition is not implemented.
+Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented, including locally saved song creation and staff editing with left/right hands. Songs includes a manually transcribed right-hand melody of We Wish You a Merry Christmas from the supplied sheet photo. Automatic photo recognition is not implemented.
 
 ## Build and run
 
@@ -19,7 +19,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swiftc -O ios/Pia
 /tmp/piano-pitch-tests
 ```
 
-The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Repeated notes use silence or a fresh amplitude attack; a different correct pitch can follow without silence. Polyphony is not supported. Data clears when the app backgrounds or the session is cleared. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, left-hand accompaniment, and photo recognition remain future milestones. Physical-piano validation is still required.
+The prototype supports range selection, per-key calibration including black keys, skip/back controls, a scrollable key guide, and Find the Note with a treble staff and temporary stars. Repeated notes use silence or a fresh amplitude attack; a different correct pitch can follow without silence. Microphone recognition is monophonic: grouped notes must be answered individually. Calibration and progress clear when the app backgrounds or the session is cleared; saved songs remain. Initial games use natural notes in C4–G5 within the selected range. Room-noise adaptation, calibration review, conventional overlapping keyboard drawing, pattern/challenge games, and automatic photo recognition remain future milestones. Physical-piano validation is still required.
 
 Both practice and active calibration include a live microphone bar, input level in dB relative to digital full scale (not environmental sound-pressure level), active input name, and a status distinguishing no audio callbacks, quiet input, audible sound without a recognized pitch, and a detected note. Tap Start listening to enable it. The meter works independently of pitch recognition. Short audio callbacks accumulate into a 4,096-sample pitch window; the meter updates immediately without waiting for that window. The permission prompt no longer cancels a pending microphone start when the app temporarily becomes inactive.
 
@@ -39,7 +39,7 @@ Tap **Mark passage**, then tap the first note to place only a Start cut line. No
 
 **Listen** plays the full song or marked passage using an in-memory synthesized piano-like melody. A tempo slider controls 40–140 BPM. The **Legato / Non-legato** control chooses articulation (Legato by default): legato sustains through each note and adds a short overlapping release into the next note; non-legato leaves a 10% gap. Both preserve printed rests, tempo, and passage duration, and stop at the selection boundary. Playback follows printed durations and rests, and its cursor scrolls the same staff. **Stop sound** stops playback. **Practice** starts an alternating lesson: the app demonstrates the active passage once, automatically starts microphone matching at its first note, waits until every note is played correctly, then demonstrates the same passage again. This repeats until Pause. The round counter increments only after the student completes the entire range. A banner above the staff identifies App’s turn, Your turn, and paused states. **Loop Listen** repeats only standalone Listen previews. Pause/resume and restart retain the selected range; resuming a paused student turn preserves its position, while resuming an interrupted demonstration replays the example. Changing the passage stops the current activity and resets the lesson. Loop Listen is disabled during an alternating lesson. Changing tempo or articulation during a demonstration pauses it; the new setting applies on Resume. During the student turn those settings apply to the next demonstration without interrupting microphone practice.
 
-Playback and microphone practice are mutually exclusive. Only natural demonstration completion starts the student turn, after a 300 ms settling interval. Stop, pause, errors, interruptions, edits, and stale completion callbacks cannot automatically restart capture. Permission denial pauses the lesson and preserves a retry path. Playback stops on interruptions, backgrounding, and leaving Songs. Passage/progress state clears on backgrounding. No audio files, recordings, selections, or progress are persisted. Listening remains the right-hand melody only, without accompaniment.
+Playback and microphone practice are mutually exclusive. Only natural demonstration completion starts the student turn, after a 300 ms settling interval. Stop, pause, errors, interruptions, edits, and stale completion callbacks cannot automatically restart capture. Permission denial pauses the lesson and preserves a retry path. Playback stops on interruptions, backgrounding, and leaving Songs. Passage/progress state clears on backgrounding. No audio files, recordings, selections, or progress are persisted. Listening supports both hands and simultaneous grouped notes; the built-in Christmas example remains a right-hand melody.
 
 Tests cover passage boundaries, single-note ranges, loop wraparound and held-note protection, full-song restoration, tempo/duration/rest scheduling, synthesized pitch, silent rests, and waveform endpoints, cut-line constraints, and legato overlap/rest handling. Debug-only `--preview-song-passage` selects an example passage; `--preview-song-start-cut` shows the pending single Start line after one tap. `--verify-song-playback` runs muted simulator checks for playback looping, stopping, automatic completion, and microphone exclusion.
 
@@ -53,11 +53,11 @@ Checks cover black/white-key placement (including fa-sharp between fa and sol), 
 
 In Songs, tap **Edit song** for the current melody or **New song** to start a new one. The editor shows the written score: tap any note, choose its pitch in solfege/octave notation (or use the semitone −/+ controls), change its duration, and optionally edit its lyric/syllable. **Insert before**, **Insert after**, and **Delete selected note** modify the selected bar; **Add bar at end** appends a new bar. Supported durations are sixteenth, eighth, dotted eighth, quarter, dotted quarter, half, dotted half, and whole notes. The staff draws the corresponding heads, stems, flags, dots, and accidental cancellations. C-major, F-major, and G-major signatures and 2/4, 3/4, or 4/4 headers are available.
 
-**Undo/Redo** retain up to 60 draft changes. **Preview** auditions the draft using the current listening tempo/articulation. Any edit stops that preview. **Apply** updates the current song or adds a new one to the session song picker; **Cancel** discards the draft. The last note can be deleted while drafting, but Apply/Preview are disabled until another note is added. Repeated bars retain stable written-note IDs: edits, insertions, and deletions affect every occurrence, while playback order and inherited rests stay intact. Removing a bar's last note removes that bar and its rest; Undo can restore it.
+**Undo/Redo** retain up to 60 draft changes. **Preview** auditions the draft using the current listening tempo/articulation. Any edit stops that preview. **Apply** saves and updates the current song or adds a new one to the local song picker; **Cancel** discards the draft. The last note can be deleted while drafting, but Apply/Preview are disabled until another note is added. Repeated bars retain stable written-note IDs: edits, insertions, and deletions affect every occurrence, while playback order and inherited rests stay intact. Removing a bar's last note removes that bar and its rest; Undo can restore it.
 
 Bar boundaries are preserved while editing; note lengths are not automatically re-barred or tied across bars. The inspector shows each bar's total beats and highlights overflow so the parent can adjust it. Key-signature changes preserve absolute pitches, adding accidentals where needed rather than transposing the melody. New songs start with do 4 in C major and 3/4.
 
-Applying edits clears old passage cuts and cancels playback, microphone capture, and pending lesson handoffs before practice is rebuilt from the edited notes. All session songs and edits are **memory-only** and reset to the original Christmas example when the app goes to the background or restarts, consistent with the no-persistent-user-data requirement. No song files, accounts, or network storage are created.
+Applying edits clears old passage cuts and cancels playback, microphone capture, and pending lesson handoffs before practice is rebuilt from the edited notes. Applied songs and edits are saved atomically to the local app library and restored on launch. Draft changes are discarded on Cancel or backgrounding. No accounts or network storage are used. A save error keeps the draft open and leaves the in-memory library unchanged.
 
 Checks cover draft/source isolation, repeat-preserving edits and insertions, deletion and rebuilding empty drafts, unique IDs, new-song metadata, edited playback durations and practice pitches, and accidental cancellation. Debug-only `--preview-song-editor` and `--preview-new-song` open the editor for layout checks; `--verify-song-editing` checks applying edits and creating/selecting a session song.
 
@@ -79,13 +79,13 @@ A private piano practice app for a child, with note games, interactive piano cal
 
 - No accounts, Supabase integration, analytics, advertising, or network uploads.
 - Process microphone samples on device and discard them after analysis. Never save recordings.
-- Keep calibration, scores, progress, sheet images, and recognized songs in memory for the current session only. Clear them when the session ends; do not restore them on launch.
-- Do not use a database, preferences, cloud sync, or backups for user content.
+- Keep calibration, game scores, practice progress, and microphone analysis in memory for the current session only. Save only applied song content locally, as explicitly requested.
+- Song content uses an atomic JSON archive in Application Support/PianoTrainer/songs.json, excluded from device backups. Do not use accounts, cloud sync, or analytics. Deleting the app removes its local song library.
 - Capture sheet photos inside the app without saving to the photo library. If capture or recognition needs a temporary file, remove it immediately after processing and clean up abandoned temporary files on launch.
 - Request microphone and camera access only when needed. Explain why access is requested and provide a recovery path if permission is denied.
 - Stop microphone capture when leaving practice/calibration or entering the background. Require an explicit action to resume.
 
-This means calibration must be repeated and sheet music photographed again after closing the session. A persistent local song library or saved calibration would require a deliberate change to this requirement.
+Calibration must be repeated after the session ends. Applied songs persist between launches; this is the deliberate local-storage exception requested for song creation. Raw photos and microphone recordings are not stored.
 
 ## Guided piano calibration
 
@@ -151,10 +151,26 @@ Xcode 27.2 is installed. Commands use an explicit `DEVELOPER_DIR` because the sy
 
 ## Import from sheet photos
 
-Songs → Import song → Photo with ChatGPT provides a copyable transcription prompt. Attach a photo in ChatGPT, request the JSON, then use From Files or Paste JSON. Successful imports open a new draft directly in the editor; Apply adds it to the session. Review comments are expanded for checking uncertain notes against the photo. The existing song is preserved when importing or cancelling.
+Songs → Import song → Photo with ChatGPT provides a copyable transcription prompt. Attach a photo in ChatGPT, request the JSON, then use From Files or Paste JSON. Successful imports open a new draft directly in the editor; Apply saves it to the local library. Review comments are expanded for checking uncertain notes against the photo. The existing song is preserved when importing or cancelling.
 
-This is photo-assisted transcription through ChatGPT, not automatic camera recognition inside the app. No photos are uploaded by PianoTrainer. Imported songs remain in memory only, following the existing background-reset policy. Keep the original JSON externally if you want to import it again.
+This is photo-assisted transcription through ChatGPT, not automatic camera recognition inside the app. No photos are uploaded by PianoTrainer. Imported songs are saved locally when you tap Apply. Keep the original JSON externally if you also want a separate copy.
 
 See [SONG_IMPORT.md](SONG_IMPORT.md) for the format and limitations. Examples in `Examples/` include a full built-in regression file and explicitly labeled opening excerpts from the supplied O, brad frumos! and Silent Night photos. These excerpts are not complete transcriptions.
 
 The editor supports rests before notes and ties from the previous note. Ties sustain one sound during playback and require one strike in untimed practice. They must join matching pitches without an intervening rest; edits that invalidate a tie remove it.
+
+
+## Two-hand songs and local library
+
+The score keeps the continuous horizontal passage selection. Right-hand notes are purple on the treble staff; left-hand notes are blue on a bass staff. A legend and L/R text labels supplement color, including accessibility labels. Both staves align at each time step. Choose Both hands, Left only, or Right only for playback and practice. The hand filter does not modify the saved score.
+
+In the editor, assign the main note's hand and use Add simultaneous note to build a group (up to eight distinct pitches). Each added pitch has its own hand and tie control. A step has one duration. For independent rhythms, subdivide at note starts/releases and tie a held pitch across steps while the other hand changes notes. Preview and Listen mix simultaneous pitches; ties sustain independently in both articulation modes. Selected passages reattack held notes at their start and stop at their end.
+
+The microphone still detects one pitch at a time. In a grouped step, play each required key separately, in any order. Practice retains accepted pitches, shows the remaining targets, and advances only when all required keys have been recognized. Tied continuations need no new strike except at the beginning of a selected passage. This is not simultaneous chord recognition; acoustic accuracy still requires real-piano testing.
+
+Apply saves the complete library, including changes to existing songs, before closing the editor. Backgrounding stops sound and clears progress but retains the library. From Songs, the trash button deletes the selected song after confirmation when at least one other song remains. Files are local to the app and excluded from backup; no audio, calibration, or progress is saved. Loading invalid files preserves them and blocks saving until loading succeeds, avoiding accidental replacement. Save errors keep the draft open for retry.
+
+Tests cover simultaneous playback, independent partial ties, selected tie boundaries, mixed audio levels, hand-filtered timing, chord completion in either order, wrong-key rejection, held-key protection, legacy imports, and fresh-instance disk roundtrips with chords/repeats. Invalid saves and corrupt loads preserve existing files. Debug preview: `--preview-songs --preview-two-hand-song`, optionally `--preview-song-editor`.
+
+
+Simulator persistence verification: launch with `--preview-songs --verify-song-storage --verify-song-editing` to save edits and a created melody, then terminate and relaunch with `--preview-songs --verify-song-storage`. The log reports both restored songs. This simulator-only path uses `songs-verification.json`, separate from the real library; other preview launches bypass disk writes. Both the editor save path and a fresh process loading the library have been verified.
