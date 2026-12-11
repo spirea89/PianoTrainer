@@ -264,5 +264,52 @@ for i in 3...5 {
  if i < 5 { check(selected.status == .playing && turns.completedRounds == 0, "Partial performance cannot replay example") }
 }
 check(selected.status == .finished && turns.partCompleted() && turns.completedRounds == 1, "Only whole selected passage completes the alternating round")
+let originalSong = PracticeSong.christmas
+var draft = SongDraft(song:originalSong)
+check(draft.song().playback == originalSong.playback && draft.notes.count == 54, "Editor round-trip preserves opening repeat and written score")
+check(draft.song().measures.map(\.rest) == originalSong.measures.map(\.rest), "Editor round-trip preserves printed rests")
+draft.update(0,midi:64,beats:0.5,syllable:"changed")
+let changedSong = draft.song()
+check(changedSong.playback.filter { $0.id == 0 }.allSatisfy { $0.midi == 64 && $0.beats == 0.5 && $0.syllable == "changed" }, "Editing written note updates both repeated occurrences")
+check(originalSong.playback.first?.midi == 62 && originalSong.playback.first?.beats == 1, "Draft editing never mutates source song")
+let inserted = draft.insert(relativeTo:0,before:true,midi:66,beats:0.25)
+check(draft.notes.first?.id == inserted && draft.song().playback.count == 86, "Insert before pickup is mirrored in repeat")
+check(draft.song().playback.filter { $0.id == inserted }.count == 2, "Inserted note has one stable written ID across repeat")
+_ = draft.delete(inserted)
+check(draft.song().playback == changedSong.playback, "Deleting inserted note restores edited playback order")
+_ = draft.delete(0)
+check(draft.song().playback.count == 82 && !draft.song().playback.contains { $0.id == 0 }, "Deleting written pickup removes both occurrences")
+for note in draft.notes { _ = draft.delete(note.id) }
+check(draft.notes.isEmpty && draft.song().playback.isEmpty, "Deleting all notes leaves safe empty draft")
+let rebuiltID = draft.insert(relativeTo:nil,before:false,midi:60,beats:1)
+check(draft.song().playback.count == 1 && draft.note(rebuiltID)?.midi == 60, "Empty draft can accept first note again")
+var fresh = SongDraft()
+check(fresh.keySignature == .cMajor && fresh.notes.first?.midi == 60, "New song begins in C major with do 4")
+fresh.title = "My practice"; fresh.beatsPerBar = 4
+let freshID = fresh.notes[0].id
+fresh.update(freshID,midi:72,beats:3)
+let after = fresh.insert(relativeTo:freshID,before:false,midi:67,beats:0.75)
+check(fresh.notes.map(\.id) == [freshID,after], "Insert after selected note preserves order")
+let barID = fresh.addBar(midi:69)
+let freshSong = fresh.song()
+check(freshSong.title == "My practice" && freshSong.beatsPerBar == 4 && freshSong.keySignature == .cMajor, "Created song retains title and notation settings")
+check(freshSong.measures.count == 2 && freshSong.playback.last?.id == barID, "Add bar appends playable note")
+check(Set(fresh.notes.map(\.id)).count == fresh.notes.count, "Editor IDs remain unique")
+let editedPlan = MelodyPlan(song:freshSong,selection:nil,bpm:60)
+check(abs(editedPlan.duration-4.75) < 0.0001 && editedPlan.events.first?.midi == 72, "Edited pitches and durations drive synthesized playback")
+var editedPractice = SongPractice(notes:freshSong.playback); editedPractice.start()
+for _ in 0..<Recognition.matchingFrames { editedPractice.hear(523.251,quiet:false,tuning:[:]) }
+check(editedPractice.position == 1, "Edited pitch drives practice matching")
+fresh.update(freshID,midi:200,beats:-1)
+check(fresh.note(freshID)?.midi == 108 && fresh.note(freshID)?.beats == 3, "Editor clamps pitch and ignores unsupported duration")
+fresh.title = "  "
+check(fresh.song().title == "Untitled song", "Blank song title has usable fallback")
+check(SongNoteDuration.dottedHalf.baseBeats == 2 && SongNoteDuration.dottedHalf.dotted, "Dotted half notation uses hollow head and dot")
+check(SongNoteDuration.sixteenth.flags == 2 && SongNoteDuration.whole.baseBeats == 4, "Sixteenth and whole note notation metadata")
+let accidentalBar = SheetMeasure(id:0,notes:[SheetNote(id:0,midi:66,beats:1,syllable:""),SheetNote(id:1,midi:65,beats:1,syllable:""),SheetNote(id:2,midi:66,beats:1,syllable:"")],rest:0)
+let gAccidentals = SongNotation.accidentalChanges(measures:[accidentalBar],key:.gMajor)
+check(gAccidentals[0] == nil && gAccidentals[1] == "♮" && gAccidentals[2] == "♯", "Edited F-natural cancels signature and following F-sharp restores it")
+let cAccidentals = SongNotation.accidentalChanges(measures:[accidentalBar],key:.cMajor)
+check(cAccidentals[0] == "♯" && cAccidentals[1] == "♮", "C-major editor renders sharp and natural changes")
 if failures > 0 { exit(1) }
 print("Passed pitch, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")

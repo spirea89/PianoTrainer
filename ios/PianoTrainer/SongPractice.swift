@@ -2,16 +2,40 @@ import Foundation
 
 struct SheetNote: Identifiable, Equatable, Sendable {
  let id: Int
- let midi: Int
- let beats: Double
- let syllable: String
+ var midi: Int
+ var beats: Double
+ var syllable: String
 }
 struct SheetMeasure: Identifiable {
  let id: Int
- let notes: [SheetNote]
- let rest: Double
+ var notes: [SheetNote]
+ var rest: Double
+}
+enum SongKey: String, CaseIterable, Sendable {
+ case cMajor = "C major"
+ case gMajor = "G major"
+}
+enum SongNoteDuration: Double, CaseIterable, Sendable {
+ case sixteenth = 0.25, eighth = 0.5, dottedEighth = 0.75, quarter = 1, dottedQuarter = 1.5, half = 2, dottedHalf = 3, whole = 4
+ var title: String {
+  switch self {
+  case .sixteenth: return "Sixteenth · ¼ beat"
+  case .eighth: return "Eighth · ½ beat"
+  case .dottedEighth: return "Dotted eighth · ¾ beat"
+  case .quarter: return "Quarter · 1 beat"
+  case .dottedQuarter: return "Dotted quarter · 1½ beats"
+  case .half: return "Half · 2 beats"
+  case .dottedHalf: return "Dotted half · 3 beats"
+  case .whole: return "Whole · 4 beats"
+  }
+ }
+ var dotted: Bool { self == .dottedEighth || self == .dottedQuarter || self == .dottedHalf }
+ var baseBeats: Double { dotted ? rawValue/1.5 : rawValue }
+ var flags: Int { baseBeats == 0.25 ? 2 : (baseBeats == 0.5 ? 1 : 0) }
 }
 struct PracticeSong {
+ var beatsPerBar: Int = 3
+ var keySignature: SongKey = .gMajor
  let title: String
  let measures: [SheetMeasure]
  // Written note IDs identify the transcription; playback unfolds repeats.
@@ -292,5 +316,97 @@ struct PracticeKeyFeedback {
   else { note = latched }
   // Retain a correct held key's color when the staff advances. It belongs
   // to the note just answered, until release, a new pitch, or a fresh strike.
+ }
+}
+
+// A value draft keeps edits transactional: Cancel never changes the source.
+// Playback order is a list of measure occurrences, so editing a written
+// Christmas note also changes its repeated occurrence automatically.
+struct SongDraft: Identifiable {
+ let id = UUID()
+ var title: String
+ var beatsPerBar: Int
+ var keySignature: SongKey
+ private(set) var measures: [SheetMeasure]
+ private var order: [Int]
+ private var nextNoteID: Int
+ init(song: PracticeSong) {
+  title = song.title; beatsPerBar = song.beatsPerBar; keySignature = song.keySignature
+  measures = song.measures; nextNoteID = (song.measures.flatMap(\.notes).map(\.id).max() ?? -1)+1
+  let owners = Dictionary(uniqueKeysWithValues: song.measures.flatMap { bar in bar.notes.map { ($0.id,bar.id) } })
+  var sequence: [Int] = []
+  var previous: SheetNote?
+  for note in song.playback {
+   guard let barID = owners[note.id], let bar = song.measures.first(where: { $0.id == barID }) else { continue }
+   if sequence.last != barID || (note.id == bar.notes.first?.id && previous?.id == bar.notes.last?.id) { sequence.append(barID) }
+   previous = note
+  }
+  order = sequence.isEmpty ? song.measures.map(\.id) : sequence
+ }
+ init() {
+  title = "New song"; beatsPerBar = 3; keySignature = .cMajor
+  measures = [SheetMeasure(id:0,notes:[SheetNote(id:0,midi:60,beats:1,syllable:"")],rest:0)]
+  order = [0]; nextNoteID = 1
+ }
+ var notes: [SheetNote] { measures.flatMap(\.notes) }
+ func note(_ id: Int?) -> SheetNote? { notes.first { $0.id == id } }
+ func bar(for id: Int?) -> SheetMeasure? { measures.first { $0.notes.contains { $0.id == id } } }
+ mutating func update(_ id: Int, midi: Int? = nil, beats: Double? = nil, syllable: String? = nil) {
+  guard let b = measures.firstIndex(where: { $0.notes.contains { $0.id == id } }), let n = measures[b].notes.firstIndex(where: { $0.id == id }) else { return }
+  if let midi { measures[b].notes[n].midi = min(108,max(21,midi)) }
+  if let beats, SongNoteDuration(rawValue:beats) != nil { measures[b].notes[n].beats = beats }
+  if let syllable { measures[b].notes[n].syllable = syllable }
+ }
+ @discardableResult mutating func insert(relativeTo id: Int?, before: Bool, midi: Int, beats: Double) -> Int {
+  let note = SheetNote(id:nextNoteID,midi:min(108,max(21,midi)),beats:SongNoteDuration(rawValue:beats)?.rawValue ?? 1,syllable:"")
+  nextNoteID += 1
+  if let b = measures.firstIndex(where: { $0.notes.contains { $0.id == id } }), let n = measures[b].notes.firstIndex(where: { $0.id == id }) {
+   measures[b].notes.insert(note,at:n+(before ? 0 : 1))
+  } else {
+   if measures.isEmpty { measures = [SheetMeasure(id:0,notes:[],rest:0)]; order = [0] }
+   measures[measures.count-1].notes.append(note)
+  }
+  return note.id
+ }
+ @discardableResult mutating func delete(_ id: Int) -> Int? {
+  let original = notes
+  guard let index = original.firstIndex(where: { $0.id == id }), let b = measures.firstIndex(where: { $0.notes.contains { $0.id == id } }) else { return nil }
+  measures[b].notes.removeAll { $0.id == id }
+  if measures[b].notes.isEmpty {
+   let barID = measures[b].id; measures.remove(at:b); order.removeAll { $0 == barID }
+  }
+  let remaining = notes
+  return remaining.isEmpty ? nil : remaining[min(index,remaining.count-1)].id
+ }
+ @discardableResult mutating func addBar(midi: Int = 60) -> Int {
+  let barID = (measures.map(\.id).max() ?? -1)+1
+  let note = SheetNote(id:nextNoteID,midi:min(108,max(21,midi)),beats:1,syllable:"")
+  nextNoteID += 1; measures.append(SheetMeasure(id:barID,notes:[note],rest:0)); order.append(barID)
+  return note.id
+ }
+ func song() -> PracticeSong {
+  let bars = Dictionary(uniqueKeysWithValues:measures.map { ($0.id,$0) })
+  let cleanTitle = title.trimmingCharacters(in:.whitespacesAndNewlines)
+  return PracticeSong(beatsPerBar:beatsPerBar,keySignature:keySignature,title:cleanTitle.isEmpty ? "Untitled song" : cleanTitle,measures:measures,
+                      playback:order.flatMap { bars[$0]?.notes ?? [] })
+ }
+}
+
+// Accidentals apply to the rest of a bar, so an edited natural after a sharp
+// (or F-sharp after F-natural in G major) needs an explicit cancellation.
+enum SongNotation {
+ static func accidentalChanges(measures: [SheetMeasure],key: SongKey) -> [Int:String] {
+  var symbols: [Int:String] = [:]
+  for bar in measures {
+   var state: [Int:Bool] = [:]
+   for note in bar.notes {
+    let sharp = SongKeyboardLayout.isBlack(note.midi)
+    let natural = note.midi-(sharp ? 1 : 0)
+    let prior = state[natural] ?? (key == .gMajor && natural % 12 == 5)
+    if sharp != prior { symbols[note.id] = sharp ? "♯" : "♮" }
+    state[natural] = sharp
+   }
+  }
+  return symbols
  }
 }

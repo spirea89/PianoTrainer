@@ -1,6 +1,6 @@
 # PianoTrainer for iOS
 
-Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented. Songs includes a manually transcribed right-hand melody of We Wish You a Merry Christmas from the supplied sheet photo. Automatic photo recognition is not implemented.
+Status: first native SwiftUI prototype on `codex/ios`, targeting iOS 17 or later. Games, Songs, and Calibration tabs are implemented, including in-session song creation and staff editing. Songs includes a manually transcribed right-hand melody of We Wish You a Merry Christmas from the supplied sheet photo. Automatic photo recognition is not implemented.
 
 ## Build and run
 
@@ -48,6 +48,18 @@ Tests cover passage boundaries, single-note ranges, loop wraparound and held-not
 A conventional piano keyboard appears directly below the song staff, with white keys, overlapping black keys, solfege labels, and octave numbers. Its range covers the entire song with context keys on each side, remaining stable when a passage is selected. During **Listen**, the sounding keys light up in indigo with an orange outline. The audio player's sample clock drives these highlights at the selected tempo; printed rests and non-legato gaps release the keys, and legato overlap can briefly hold two keys. A fresh press animation distinguishes repeated notes and repeated single-note loops. Stop, natural completion, interruptions, and leaving Songs release all highlights. During the student turn, the keyboard instead shows recognized microphone pitches: green for a correct key and red for a wrong key. The just-accepted held note keeps its color when the staff advances. Silence releases it, and a fresh strike or new pitch updates its classification. The keyboard range expands to include heard notes outside the melody so wrong octaves remain visible; this extra range clears before the next demonstration. Keys do not play sound when tapped.
 
 Checks cover black/white-key placement (including fa-sharp between fa and sol), complete score coverage, rest/gap releases, legato overlap, selection/repeat timing, and clearing keys after playback. Debug-only `--preview-song-keyboard` highlights fa-sharp for layout inspection. The muted playback lifecycle check also reports pressed keys, repeated strike updates, and released keys after Stop and completion.
+
+## Create and edit songs
+
+In Songs, tap **Edit song** for the current melody or **New song** to start a new one. The editor shows the written score: tap any note, choose its pitch in solfege/octave notation (or use the semitone −/+ controls), change its duration, and optionally edit its lyric/syllable. **Insert before**, **Insert after**, and **Delete selected note** modify the selected bar; **Add bar at end** appends a new bar. Supported durations are sixteenth, eighth, dotted eighth, quarter, dotted quarter, half, dotted half, and whole notes. The staff draws the corresponding heads, stems, flags, dots, and accidental cancellations. C-major and G-major signatures and 3/4 or 4/4 headers are available.
+
+**Undo/Redo** retain up to 60 draft changes. **Preview** auditions the draft using the current listening tempo/articulation. Any edit stops that preview. **Apply** updates the current song or adds a new one to the session song picker; **Cancel** discards the draft. The last note can be deleted while drafting, but Apply/Preview are disabled until another note is added. Repeated bars retain stable written-note IDs: edits, insertions, and deletions affect every occurrence, while playback order and inherited rests stay intact. Removing a bar's last note removes that bar and its rest; Undo can restore it.
+
+Bar boundaries are preserved while editing; note lengths are not automatically re-barred or tied across bars. The inspector shows each bar's total beats and highlights overflow so the parent can adjust it. Key-signature changes preserve absolute pitches, adding accidentals where needed rather than transposing the melody. New songs start with do 4 in C major and 3/4.
+
+Applying edits clears old passage cuts and cancels playback, microphone capture, and pending lesson handoffs before practice is rebuilt from the edited notes. All session songs and edits are **memory-only** and reset to the original Christmas example when the app goes to the background or restarts, consistent with the no-persistent-user-data requirement. No song files, accounts, or network storage are created.
+
+Checks cover draft/source isolation, repeat-preserving edits and insertions, deletion and rebuilding empty drafts, unique IDs, new-song metadata, edited playback durations and practice pitches, and accidental cancellation. Debug-only `--preview-song-editor` and `--preview-new-song` open the editor for layout checks; `--verify-song-editing` checks applying edits and creating/selecting a session song.
 
 ## Alternating lesson checks
 

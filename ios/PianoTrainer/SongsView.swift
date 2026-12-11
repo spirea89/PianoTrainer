@@ -89,7 +89,11 @@ struct SongsView: View {
  @EnvironmentObject var audio: Listener
  @Environment(\.scenePhase) private var scenePhase
  @StateObject private var player = SongAudioPlayer()
- private let song = PracticeSong.christmas
+ @State private var library: [PracticeSong] = [.christmas]
+ @State private var songIndex = 0
+ @State private var editorDraft: SongDraft?
+ @State private var editingIndex: Int?
+ private var song: PracticeSong { library.indices.contains(songIndex) ? library[songIndex] : .christmas }
  @State private var practice = SongPractice(notes: PracticeSong.christmas.playback)
  @State private var lesson = SongLesson()
  @State private var lessonError: String?
@@ -124,8 +128,20 @@ struct SongsView: View {
   NavigationStack {
    ScrollView {
     VStack(alignment: .leading, spacing: 16) {
+     if library.count > 1 {
+      Picker("Song",selection:Binding(get:{songIndex},set:{ value in
+       guard library.indices.contains(value) else { return }
+       pauseLesson(); songIndex = value; resetSongSelection()
+      })) {
+       ForEach(library.indices,id: \.self) { Text(library[$0].title).tag($0) }
+      }.pickerStyle(.menu)
+     }
      Text(song.title).font(.title2.bold())
-     Text("Right-hand melody · G major · 3/4").font(.caption).foregroundStyle(.secondary)
+     Text("Right-hand melody · \(song.keySignature.rawValue) · \(song.beatsPerBar)/4").font(.caption).foregroundStyle(.secondary)
+     HStack {
+      Button("Edit song",systemImage:"pencil") { openEditor(new:false) }
+      Button("New song",systemImage:"plus") { openEditor(new:true) }
+     }.buttonStyle(.bordered)
      if lesson.phase == .demonstration {
       Label("App’s turn — listen",systemImage:"speaker.wave.2.fill").font(.headline).foregroundStyle(.indigo)
      } else if lesson.phase == .yourTurn {
@@ -159,7 +175,7 @@ struct SongsView: View {
      if !marking {
       SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
        strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn && feedback.note != nil ? feedback.strikeSerial : nil),
-       currentMidi:player.isPlaying ? player.position.map { song.playback[$0].midi } : feedback.note?.midi,
+       currentMidi:player.isPlaying ? player.position.flatMap { song.playback.indices.contains($0) ? song.playback[$0].midi : nil } : feedback.note?.midi,
        correct:lesson.phase == .yourTurn ? feedback.note?.correct : nil)
      }
      HStack(spacing:12) {
@@ -247,11 +263,24 @@ struct SongsView: View {
   .onChange(of:bpm) { _, _ in if lesson.phase == .demonstration { pauseLesson() } else { player.stop() } }
   .onChange(of:articulation) { _, _ in if lesson.phase == .demonstration { pauseLesson() } else { player.stop() } }
   .onChange(of:scenePhase) { _, phase in
-   if phase == .background { selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; markerMessage = nil; stopAndReset() }
+   if phase == .background {
+    pauseLesson(); editorDraft = nil; editingIndex = nil; songIndex = 0; library = [.christmas]; resetSongSelection()
+   }
   }
   .onAppear {
    visible = true
    #if DEBUG
+   if CommandLine.arguments.contains("--verify-song-editing") {
+    var edited = SongDraft(song:song); edited.update(0,midi:64,beats:0.5)
+    editingIndex = 0; applyEditedSong(edited.song())
+    print("EDITOR CHECK existing=\(song.playback.first?.midi == 64 && song.playback.first?.beats == 0.5) practiceUpdated=\(practice.current?.midi == 64)")
+    var created = SongDraft(); created.title = "Created melody"
+    _ = created.insert(relativeTo:created.notes.first?.id,before:false,midi:67,beats:2)
+    editingIndex = nil; applyEditedSong(created.song())
+    print("EDITOR CHECK library=\(library.count == 2) newActive=\(song.title == "Created melody" && song.playback.count == 2) priorPreserved=\(library[0].playback.first?.midi == 64) selectionCleared=\(selection == nil)")
+   }
+   if CommandLine.arguments.contains("--preview-song-editor") { openEditor(new:false) }
+   if CommandLine.arguments.contains("--preview-new-song") { openEditor(new:true) }
    if CommandLine.arguments.contains("--preview-song-passage") {
     selection = 3...10; repeats = true; stopAndReset(); followRequest = UUID()
    }
@@ -316,6 +345,23 @@ struct SongsView: View {
    #endif
   }
   .onDisappear { visible = false; pauseLesson() }
+  .sheet(item:$editorDraft) { draft in
+   SongEditorView(initial:draft,tempo:bpm,articulation:articulation,onApply:applyEditedSong).presentationDetents([.large])
+  }
+ }
+ private func applyEditedSong(_ updated: PracticeSong) {
+  if let index = editingIndex, library.indices.contains(index) { library[index] = updated }
+  else { library.append(updated); songIndex = library.count-1 }
+  editorDraft = nil; editingIndex = nil; resetSongSelection()
+ }
+ private func openEditor(new: Bool) {
+  stopAndReset(); marking = false; firstMark = nil; markerMessage = nil
+  editingIndex = new ? nil : songIndex
+  editorDraft = new ? SongDraft() : SongDraft(song:song)
+ }
+ private func resetSongSelection() {
+  selection = nil; selectionBeforeMark = nil; marking = false; firstMark = nil; markerMessage = nil
+  stopAndReset(); followRequest = UUID()
  }
  private func mark(_ index: Int) {
   guard marking else { return }
@@ -390,11 +436,17 @@ struct SongsView: View {
 
 // Draw standard treble staff positions, with F-sharp supplied by the G-major
 // key signature. Other accidentals are explicit, including a natural F heard.
-private enum ScoreInk {
+enum ScoreInk {
  static let spacing = 15.0
  static func y(_ midi: Int, bottom: Double) -> Double {
   let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
   return bottom - Double((midi / 12 - 1) * 7 + steps[midi % 12] - 30) * spacing / 2
+ }
+ static func bounds(_ midis: [Int]) -> (bottom: Double,height: Double) {
+  let offsets = midis.map { y($0,bottom:136) }
+  let shift = -min(0,(offsets.min() ?? 136)-50)
+  let bottom = 136+shift
+  return (bottom,max(220,max(bottom,(offsets.max() ?? 136)+shift)+75))
  }
  static func staff(_ context: GraphicsContext, width: Double, bottom: Double, signature: Bool = true) {
   var lines = Path()
@@ -406,25 +458,32 @@ private enum ScoreInk {
   context.draw(Text("𝄞").font(.system(size: 58)), at: CGPoint(x: 28, y: bottom-27))
   if signature { context.draw(Text("♯").font(.system(size: 25)), at: CGPoint(x: 55, y: bottom-60)) }
  }
- static func note(_ context: GraphicsContext, midi: Int, x: Double, bottom: Double, beats: Double, color: Color, forceAccidental: Bool = false) {
+ static func note(_ context: GraphicsContext, midi: Int, x: Double, bottom: Double, beats: Double, color: Color, forceAccidental: Bool = false,keySignature: SongKey = .gMajor,annotation: String? = nil) {
   let yy = y(midi, bottom: bottom)
   var ledger = Path()
   if yy > bottom { for line in stride(from: bottom+spacing, through: yy+0.1, by: spacing) { ledger.move(to: CGPoint(x:x-14,y:line)); ledger.addLine(to: CGPoint(x:x+14,y:line)) } }
   if yy < bottom-4*spacing { for line in stride(from: bottom-5*spacing, through: yy-0.1, by: -spacing) { ledger.move(to: CGPoint(x:x-14,y:line)); ledger.addLine(to: CGPoint(x:x+14,y:line)) } }
   context.stroke(ledger, with: .color(color), lineWidth: 1)
   let ellipse = Path(ellipseIn: CGRect(x:x-10,y:yy-6.5,width:20,height:13))
-  if beats >= 2 { context.stroke(ellipse, with: .color(color), lineWidth: 2) }
+  let duration = SongNoteDuration(rawValue:beats) ?? .quarter
+  if duration.baseBeats >= 2 { context.stroke(ellipse, with: .color(color), lineWidth: 2) }
   else { context.fill(ellipse, with: .color(color)) }
   let down = midi >= 71
   let stemX = x + (down ? -9 : 9), end = yy + (down ? 38 : -38)
-  var stem = Path(); stem.move(to: CGPoint(x:stemX,y:yy)); stem.addLine(to: CGPoint(x:stemX,y:end))
-  context.stroke(stem, with: .color(color), lineWidth: 1.5)
-  if beats == 0.5 {
-   var flag = Path(); flag.move(to: CGPoint(x:stemX,y:end))
-   flag.addQuadCurve(to: CGPoint(x:stemX+10,y:end+(down ? -21 : 21)), control: CGPoint(x:stemX+22,y:end+(down ? -7 : 7)))
-   context.stroke(flag, with: .color(color), lineWidth: 2)
+  if duration.baseBeats < 4 {
+   var stem = Path(); stem.move(to:CGPoint(x:stemX,y:yy)); stem.addLine(to:CGPoint(x:stemX,y:end))
+   context.stroke(stem,with:.color(color),lineWidth:1.5)
+   for index in 0..<duration.flags {
+    let flagY = end+Double(index)*(down ? -7 : 7)
+    var flag = Path(); flag.move(to:CGPoint(x:stemX,y:flagY))
+    flag.addQuadCurve(to:CGPoint(x:stemX+10,y:flagY+(down ? -21 : 21)),control:CGPoint(x:stemX+22,y:flagY+(down ? -7 : 7)))
+    context.stroke(flag,with:.color(color),lineWidth:2)
+   }
   }
-  let accidental: String? = midi % 12 == 5 ? "♮" : ([1,3,8,10].contains(midi % 12) || (forceAccidental && midi % 12 == 6) ? "♯" : nil)
+  if duration.dotted { context.fill(Path(ellipseIn:CGRect(x:x+15,y:yy-3,width:4,height:4)),with:.color(color)) }
+  let fallback: String? = (keySignature == .gMajor && midi % 12 == 5) || (forceAccidental && !SongKeyboardLayout.isBlack(midi)) ? "♮" :
+   ([1,3,8,10].contains(midi % 12) || (midi % 12 == 6 && (keySignature == .cMajor || forceAccidental)) ? "♯" : nil)
+  let accidental = annotation ?? fallback
   if let accidental { context.draw(Text(accidental).font(.system(size: 22)).foregroundColor(color), at: CGPoint(x:x-22,y:yy)) }
  }
 }
@@ -445,33 +504,35 @@ private struct ContinuousSongStaff: View {
  @State private var draggingCut = false
  private let slot = 110.0
  private let header = 92.0
- private var bottom: Double { 136 - min(0, wrong.map { ScoreInk.y($0, bottom: 136) - 48 } ?? 0) }
- private var height: Double { max(220, wrong.map { ScoreInk.y($0, bottom: bottom) + 45 } ?? 220) }
+ private var staffBounds: (bottom: Double,height: Double) { ScoreInk.bounds(song.playback.map(\.midi)+(wrong.map { [$0] } ?? [])) }
+ private var bottom: Double { staffBounds.bottom }
+ private var height: Double { staffBounds.height }
  var body: some View {
   GeometryReader { geometry in
    ScrollViewReader { reader in
     ScrollView(.horizontal) {
      ZStack(alignment: .topLeading) {
       Canvas { context, size in
-       ScoreInk.staff(context, width: size.width, bottom: bottom)
-       context.draw(Text("3\n4").font(.system(size: 19, weight: .semibold)), at: CGPoint(x:76,y:bottom-30))
+       ScoreInk.staff(context,width:size.width,bottom:bottom,signature:song.keySignature == .gMajor)
+       context.draw(Text("\(song.beatsPerBar)\n4").font(.system(size: 19, weight: .semibold)), at: CGPoint(x:76,y:bottom-30))
+       let annotations = SongNotation.accidentalChanges(measures:song.measures,key:song.keySignature)
        let ends = Set(song.measures.compactMap { $0.notes.last?.id })
        let rests = Set(song.measures.filter { $0.rest > 0 }.compactMap { $0.notes.last?.id })
        if let selection {
         let first = header+Double(selection.lowerBound)*slot
         let width = Double(selection.count)*slot
-        context.fill(Path(roundedRect:CGRect(x:first,y:bottom-111,width:width,height:177),cornerRadius:8),with:.color(.blue.opacity(0.10)))
+        context.fill(Path(roundedRect:CGRect(x:first,y:8,width:width,height:height-16),cornerRadius:8),with:.color(.blue.opacity(0.10)))
        }
        for (index,note) in song.playback.enumerated() {
         let x = header + Double(index)*slot + 28
         let included = selection?.contains(index) ?? true
         let active = index == position && included && !marking
         if active {
-         context.fill(Path(roundedRect: CGRect(x:x-24,y:bottom-100,width:48,height:143), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
+         context.fill(Path(roundedRect: CGRect(x:x-24,y:8,width:48,height:height-16), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
         }
-        ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: !included ? .secondary.opacity(0.35) : (!marking && index < position ? .green : (active ? .indigo : .primary)))
-        context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:bottom+32))
-        context.draw(Text(Key(midi: note.midi).practiceName).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:bottom+50))
+        ScoreInk.note(context, midi: note.midi, x: x, bottom: bottom, beats: note.beats, color: !included ? .secondary.opacity(0.35) : (!marking && index < position ? .green : (active ? .indigo : .primary)),keySignature:song.keySignature,annotation:annotations[note.id])
+        context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:height-36))
+        context.draw(Text(Key(midi: note.midi).practiceName).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:height-17))
         if ends.contains(note.id) {
          var bar = Path(); bar.move(to: CGPoint(x:x+72,y:bottom-60)); bar.addLine(to: CGPoint(x:x+72,y:bottom))
          context.stroke(bar, with: .color(.secondary), lineWidth: 1)
@@ -480,7 +541,7 @@ private struct ContinuousSongStaff: View {
          context.draw(Text("𝄽").font(.system(size:28)), at: CGPoint(x:x+50,y:bottom-30))
         }
         if active, let wrong {
-         ScoreInk.note(context, midi: wrong, x: x+43, bottom: bottom, beats: 1, color: .red, forceAccidental: true)
+         ScoreInk.note(context, midi: wrong, x: x+43, bottom: bottom, beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature)
         }
        }
       }
