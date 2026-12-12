@@ -204,3 +204,12 @@ Choose **Practice only** in the practice-mode control, then tap Practice. It sta
 **Listen & play** retains the original demonstration/student alternation. Changing mode during an active lesson cancels the old activity and begins the selected passage in the new mode; switching while paused leaves the lesson stopped until Practice. Editing the passage or selected hands stops the activity as before. Listen remains an explicit standalone preview in either mode, and Loop Listen affects only that preview. Tempo/articulation changes during Practice only do not interrupt microphone practice. Mode choice is session state and is not stored in the song file.
 
 Tests cover direct microphone readiness, rejecting stale demo callbacks, selected-range wrapping, round counts without playback, wrong notes outside the passage, pause/resume, held-chord protection across loops, and switching back to demonstration-first behavior.
+
+
+## Restart on error
+
+The third practice mode, **Restart on error**, listens without a demonstration. A wrong pitch must pass the same stable-observation confirmation used by recognition; then practice returns to the first playable note in the selected passage, or the full song when nothing is selected. Partial chord answers are cleared. Correct full runs loop and increment Rounds; confirmed errors increment Mistakes without adding a successful round. Pause/Resume preserves the position and counters, while Restart begins a fresh attempt and clears counters.
+
+In this mode, a confirmed extra wrong chord key causes a rewind even if the required keys are also present. The other modes keep their existing forgiving behavior. Known ringing notes from earlier accepted keys are ignored until they release, so normal piano decay does not continuously rewind practice. A held wrong note triggers once, then must release or receive a fresh strike before it can count again or answer the restarted first note. Recognition remains heuristic; it cannot always distinguish a repeated key from its acoustic decay. The staff scrolls to the passage start, shows the heard wrong note in red, and displays a restart message.
+
+Tests cover selected/full-song rewinds, stable confirmation, errors while waiting for release, mixed correct/wrong chords, partial-answer clearing, held-error suppression, wrong notes matching the first target, ringing-note allowances, successful looping after correction, pause, and unchanged ordinary practice behavior.

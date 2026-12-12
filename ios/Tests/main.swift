@@ -615,6 +615,59 @@ check(singleChordLoop.completedLoops == 2, "Fresh strike completes another singl
 practiceOnlyLesson.start(mode:.listenAndPlay)
 check(practiceOnlyLesson.phase == .demonstration && practiceOnlyLesson.completedRounds == 0, "Switching back to Listen & play restores demonstration-first behavior")
 
+var errorLesson = SongLesson(); errorLesson.start(mode:.restartOnError)
+check(errorLesson.phase == .waitingForInput && !errorLesson.demonstrationFinished(), "Restart-on-error mode starts listening without a demonstration")
+errorLesson.microphoneStarted()
+check(!errorLesson.partCompleted() && errorLesson.phase == .yourTurn && errorLesson.completedRounds == 1, "A correct run in error mode loops without playback")
+var errorPractice = SongPractice(notes:loopNotes)
+errorPractice.start(selection:1...2,repeatPassage:true,restartOnMistake:true)
+for _ in 0..<Recognition.matchingFrames { errorPractice.hear(440*pow(2,Double(62-69)/12),quiet:false,tuning:[:]) }
+check(errorPractice.position == 2, "Error-mode practice advances normally on a correct note")
+errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:])
+check(errorPractice.position == 2 && errorPractice.mistakes == 0, "One unstable wrong observation does not rewind")
+errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:])
+check(errorPractice.position == 1 && errorPractice.mistakes == 1 && errorPractice.wrongMidi == 65 && errorPractice.completedLoops == 0, "A confirmed wrong note rewinds to the selection, preserving successful-round count")
+for _ in 0..<10 { errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:]) }
+check(errorPractice.mistakes == 1 && errorPractice.position == 1, "A held wrong note triggers one restart rather than repeated rewinds")
+errorPractice.hear(nil,quiet:true,tuning:[:])
+for midi in [62,64] { for _ in 0..<Recognition.matchingFrames { errorPractice.hear(440*pow(2,Double(midi-69)/12),quiet:false,tuning:[:]) } }
+check(errorPractice.position == 1 && errorPractice.completedLoops == 1 && errorPractice.mistakes == 1, "A corrected selected passage loops successfully after an error")
+var fullError = SongPractice(notes:loopNotes)
+fullError.start(repeatPassage:true,restartOnMistake:true)
+for midi in [60,62] { for _ in 0..<Recognition.matchingFrames { fullError.hearPitches([midi],quiet:false) } }
+for _ in 0..<Recognition.matchingFrames { fullError.hearPitches([60],quiet:false) }
+check(fullError.position == 0 && fullError.mistakes == 1, "Without a selection, an error restarts the full song")
+for _ in 0..<8 { fullError.hearPitches([60],quiet:false) }
+check(fullError.position == 0 && fullError.mistakes == 1, "Wrong note equal to the first target cannot answer that target just by being held")
+fullError.hearPitches([60],quiet:false,attack:true); fullError.hearPitches([60],quiet:false)
+check(fullError.position == 1, "A fresh correct strike can begin the restarted passage")
+var extraChord = SongPractice(notes:twoHands.playback)
+extraChord.start(selection:0...0,repeatPassage:true,restartOnMistake:true)
+for _ in 0..<2 { extraChord.hearPitches([48,64,65],quiet:false) }
+check(extraChord.mistakes == 1 && extraChord.completedLoops == 0 && extraChord.acceptedPitches.isEmpty, "An extra wrong key wins over correct chord completion in error mode")
+for _ in 0..<8 { extraChord.hearPitches([48,64,65],quiet:false) }
+check(extraChord.mistakes == 1 && extraChord.completedLoops == 0, "Held error chord does not retrigger or accidentally complete a round")
+extraChord.hearPitches([],quiet:true)
+for _ in 0..<2 { extraChord.hearPitches([48,64],quiet:false) }
+check(extraChord.completedLoops == 1, "Correct chord after release completes a clean round")
+var partialError = SongPractice(notes:twoHands.playback)
+partialError.start(selection:0...0,repeatPassage:true,restartOnMistake:true)
+for _ in 0..<2 { partialError.hearPitches([48],quiet:false) }
+for _ in 0..<2 { partialError.hearPitches([48,65],quiet:false) }
+check(partialError.acceptedPitches.isEmpty && partialError.mistakes == 1, "Rewind discards partially answered chord keys")
+var decayError = SongPractice(notes:loopNotes)
+decayError.start(repeatPassage:true,restartOnMistake:true)
+for _ in 0..<2 { decayError.hearPitches([60],quiet:false) }
+for _ in 0..<4 { decayError.hearPitches([60],quiet:false) }
+check(decayError.position == 1 && decayError.mistakes == 0 && decayError.wrongMidi == nil, "Previously accepted ringing notes do not cause false error rewinds")
+decayError.pause(); decayError.hearPitches([65],quiet:false); decayError.resume()
+check(decayError.mistakes == 0 && decayError.position == 1, "Paused error mode ignores microphone frames and preserves position")
+var ordinaryError = SongPractice(notes:loopNotes)
+ordinaryError.start(selection:1...2,repeatPassage:true)
+for _ in 0..<2 { ordinaryError.hearPitches([62],quiet:false) }
+for _ in 0..<2 { ordinaryError.hearPitches([65],quiet:false) }
+check(ordinaryError.position == 2 && ordinaryError.mistakes == 0 && ordinaryError.wrongMidi == 65, "Ordinary practice-only mode still waits on errors instead of rewinding")
+
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }

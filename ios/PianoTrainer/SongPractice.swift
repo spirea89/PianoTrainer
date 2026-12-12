@@ -304,6 +304,10 @@ struct SongPractice {
  private var candidateMatches = false
  private var stable = 0
  private var repeats = false
+ private var restartOnMistake = false
+ private(set) var mistakes = 0
+ private var ringingPitches: Set<Int> = []
+ private var mistakeLatch: Set<Int> = []
  private var lastAcceptedMidi: Int?
  private var chordStable: [Int:Int] = [:]
  private var blockedPitches: Set<Int> = []
@@ -328,7 +332,8 @@ struct SongPractice {
  }
  var current: SheetNote? { range.contains(position) ? notes[position] : nil }
  var notesCompleted: Int { min(range.count,max(0,position-range.lowerBound)) }
- mutating func start(selection: ClosedRange<Int>? = nil, repeatPassage: Bool = false) {
+ mutating func start(selection: ClosedRange<Int>? = nil, repeatPassage: Bool = false,restartOnMistake: Bool = false) {
+  self.restartOnMistake = restartOnMistake; mistakes = 0; ringingPitches = []; mistakeLatch = []
   range = SongPassage.range(selection,count:notes.count); repeats = repeatPassage; completedLoops = 0
   position = range.lowerBound; wrongMidi = nil; candidate = nil; stable = 0
   waitingForRelease = false; lastAcceptedMidi = nil; acceptedPitches = []; status = range.isEmpty ? .finished : .playing
@@ -346,50 +351,72 @@ struct SongPractice {
  // matching note can follow directly without waiting for acoustic silence.
  @discardableResult mutating func hear(_ hz: Double?, quiet: Bool, tuning: [Int: Double], attack: Bool = false) -> Bool {
   guard status == .playing, let expected = current else { return false }
-  if quiet { waitingForRelease = false; stable = 0; candidate = nil; blockedPitches = []; absentFrames = [:]; chordStable = [:]; return false }
+  if quiet { waitingForRelease = false; stable = 0; candidate = nil; blockedPitches = []; absentFrames = [:]; chordStable = [:]; ringingPitches = []; mistakeLatch = []; return false }
   guard let hz, hz.isFinite, hz > 0 else { stable = 0; candidate = nil; return false }
   func reference(_ midi: Int) -> Double { tuning[midi] ?? 440 * pow(2, Double(midi - 69) / 12) }
   let target = remainingTones.min { abs(log2(hz/reference($0.midi))) < abs(log2(hz/reference($1.midi))) }?.midi ?? expected.midi
   let correct = abs(1200 * log2(hz / reference(target))) < Recognition.cents
   let heard = correct ? target : (21...108).min { abs(log2(hz / reference($0))) < abs(log2(hz / reference($1))) }!
   observeRelease([heard])
+  if restartOnMistake && attack && mistakeLatch == [heard] { mistakeLatch.remove(heard) }
+  if restartOnMistake && !correct && (ringingPitches.contains(heard) || mistakeLatch.contains(heard)) { stable = 0; candidate = nil; return false }
   if waitingForRelease {
-   if blockedPitches.contains(target) && !attack { return false }
+   if blockedPitches.contains(target) && !attack && (correct || !restartOnMistake) { return false }
    let previous = lastAcceptedMidi ?? expected.midi
-   if attack || (correct && previous != target) { waitingForRelease = false }
+   if attack || (correct && previous != target) || (restartOnMistake && !correct) { waitingForRelease = false }
    else { return false }
   }
   if candidate == heard && candidateMatches == correct { stable += 1 }
   else { candidate = heard; candidateMatches = correct; stable = 1 }
   guard stable >= Recognition.matchingFrames else { return false }
-  if !correct { wrongMidi = heard; return false }
+  if !correct { recordWrong(heard,heard:[heard]); return false }
   return accept([target])
  }
  // Accumulate stable evidence independently for each requested key. This
  // tolerates unequal volumes, rolled chords, and small hand timing offsets.
  @discardableResult mutating func hearPitches(_ pitches: Set<Int>,quiet: Bool,attack: Bool = false) -> Bool {
   guard status == .playing, current != nil else { return false }
-  if quiet { blockedPitches = []; absentFrames = [:]; chordStable = [:]; waitingForRelease = false; return false }
+  if quiet { blockedPitches = []; absentFrames = [:]; chordStable = [:]; ringingPitches = []; mistakeLatch = []; waitingForRelease = false; return false }
+  if restartOnMistake && attack && !pitches.isEmpty && pitches.isSubset(of:mistakeLatch) { mistakeLatch.subtract(pitches) }
   if attack { blockedPitches = []; absentFrames = [:]; chordStable = [:] }
   observeRelease(pitches)
   for midi in Set(chordStable.keys).union(pitches) {
    chordStable[midi] = pitches.contains(midi) ? (chordStable[midi] ?? 0)+1 : 0
   }
-  let requested = Set(remainingTones.map(\.midi))
-  let confirmed = requested.filter { !blockedPitches.contains($0) && chordStable[$0,default:0] >= Recognition.matchingFrames }
-  if !confirmed.isEmpty { return accept(confirmed) }
   let expected = Set(current!.tones.filter { hands.includes($0.hand) }.map(\.midi))
-  if let wrong = pitches.subtracting(expected).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) { wrongMidi = wrong }
+  if restartOnMistake {
+   let allowed = expected.union(ringingPitches).union(mistakeLatch)
+   if let wrong = pitches.subtracting(allowed).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) {
+    recordWrong(wrong,heard:pitches); return false
+   }
+  }
+  let requested = Set(remainingTones.map(\.midi))
+  let confirmed = requested.filter { !blockedPitches.contains($0) && (!restartOnMistake || !mistakeLatch.contains($0)) && chordStable[$0,default:0] >= Recognition.matchingFrames }
+  if !confirmed.isEmpty { return accept(confirmed) }
+  if !restartOnMistake, let wrong = pitches.subtracting(expected).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) { wrongMidi = wrong }
   return false
  }
  private mutating func observeRelease(_ pitches: Set<Int>) {
-  for midi in Array(blockedPitches) {
+  for midi in blockedPitches.union(ringingPitches).union(mistakeLatch) {
    absentFrames[midi] = pitches.contains(midi) ? 0 : (absentFrames[midi] ?? 0)+1
-   if absentFrames[midi,default:0] >= 2 { blockedPitches.remove(midi); absentFrames.removeValue(forKey:midi) }
+   if absentFrames[midi,default:0] >= 2 { blockedPitches.remove(midi); ringingPitches.remove(midi); mistakeLatch.remove(midi); absentFrames.removeValue(forKey:midi) }
   }
  }
+ private mutating func recordWrong(_ midi: Int,heard: Set<Int>) {
+  wrongMidi = midi
+  guard restartOnMistake else { return }
+  let legitimate = Set(current?.tones.filter { hands.includes($0.hand) }.map(\.midi) ?? []).union(ringingPitches)
+  mistakes += 1; position = range.lowerBound; acceptedPitches = []
+  candidate = nil; stable = 0; chordStable = [:]
+  // Suppress a lingering wrong key after the rewind. It must not repeatedly
+  // restart the passage, or answer the first note just because it is held.
+  mistakeLatch.formUnion(heard.subtracting(legitimate))
+  blockedPitches.formUnion(heard); absentFrames = [:]
+  lastAcceptedMidi = midi; waitingForRelease = true
+  skipInactive()
+ }
  private mutating func accept(_ pitches: Set<Int>) -> Bool {
-  lastAcceptedMidi = pitches.sorted().last; acceptedPitches.formUnion(pitches)
+  lastAcceptedMidi = pitches.sorted().last; acceptedPitches.formUnion(pitches); ringingPitches.formUnion(pitches)
   wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
   guard remainingTones.isEmpty else { return true }
   blockedPitches.formUnion(acceptedPitches); absentFrames = [:]; chordStable = [:]
@@ -432,7 +459,16 @@ struct SongKeyboardLayout {
 }
 
 enum SongPracticeMode: String, CaseIterable {
- case listenAndPlay = "Listen & play", practiceOnly = "Practice only"
+ case listenAndPlay = "Listen & play", practiceOnly = "Practice only", restartOnError = "Restart on error"
+ var loopsWithoutDemo: Bool { self != .listenAndPlay }
+ var restartsOnMistake: Bool { self == .restartOnError }
+ var instructions: String {
+  switch self {
+  case .listenAndPlay: return "Listen & play alternates automatically: the app plays your passage, then listens until you finish it, and repeats. Pause stops the cycle. Listen plays a separate preview; Loop Listen repeats that preview."
+  case .practiceOnly: return "Practice only listens to you. Finish the selected passage and it returns to its first note, repeating until Pause. With no passage marked, it loops the full song. Listen is available when you want a preview."
+  case .restartOnError: return "Practice without a demonstration. A confirmed wrong note sends you back to the start of your selection, or the start of the full song. A correct run loops again. Pause stops practice."
+  }
+ }
 }
 // Demonstration handoff is guarded; practice-only mode starts input directly.
 struct SongLesson {
@@ -443,7 +479,7 @@ struct SongLesson {
  private(set) var mode: SongPracticeMode = .listenAndPlay
  mutating func start(mode: SongPracticeMode = .listenAndPlay) {
   self.mode = mode; completedRounds = 0
-  phase = mode == .practiceOnly ? .waitingForInput : .demonstration; resumeInput = false
+  phase = mode.loopsWithoutDemo ? .waitingForInput : .demonstration; resumeInput = false
  }
  @discardableResult mutating func demonstrationFinished() -> Bool {
   guard phase == .demonstration else { return false }
@@ -453,7 +489,7 @@ struct SongLesson {
  @discardableResult mutating func partCompleted() -> Bool {
   guard phase == .yourTurn else { return false }
   completedRounds += 1
-  phase = mode == .practiceOnly ? .yourTurn : .demonstration
+  phase = mode.loopsWithoutDemo ? .yourTurn : .demonstration
   return mode == .listenAndPlay
  }
  mutating func pause() {

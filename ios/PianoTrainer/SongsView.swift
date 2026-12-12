@@ -209,6 +209,9 @@ struct SongsView: View {
      Picker("Practice mode",selection:$practiceMode) {
       ForEach(SongPracticeMode.allCases,id: \.self) { Text($0.rawValue).tag($0) }
      }.pickerStyle(.segmented).disabled(marking || requestingAudio)
+     if practiceMode.restartsOnMistake && practice.wrongMidi != nil {
+      Label("Wrong note — back to the start",systemImage:"arrow.uturn.backward").font(.callout).foregroundStyle(.red)
+     }
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { pauseLesson() }
@@ -264,9 +267,9 @@ struct SongsView: View {
      }
      if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
-     Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)").font(.caption).monospacedDigit()
+     Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)" + (practiceMode.restartsOnMistake ? " · Mistakes: \(practice.mistakes)" : "")).font(.caption).monospacedDigit()
      }
-     Text(practiceMode == .practiceOnly ? "Practice only listens to you. Finish the selected passage and it returns to its first note, repeating until Pause. With no passage marked, it loops the full song. Listen is available when you want a preview." : "Listen & play alternates automatically: the app plays your passage, then listens until you finish it, and repeats. Pause stops the cycle. Listen plays a separate preview; Loop Listen repeats that preview.").font(.callout).foregroundStyle(.secondary)
+     Text(practiceMode.instructions).font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play both hands together, or roll the keys with a small delay. Practice gathers each required note before advancing. Quieter notes may need another strike; ambiguous octaves can be played separately. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
@@ -286,6 +289,7 @@ struct SongsView: View {
   }
   .onChange(of:audio.frame) { _, _ in
    guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
+   let previousMistakes = practice.mistakes
    let previousLoops = practice.completedLoops
    var accepted: Bool
    if let pitches = audio.pitches {
@@ -302,7 +306,8 @@ struct SongsView: View {
     }
     accepted = practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack)
    }
-   if accepted && practice.completedLoops > previousLoops && practiceMode == .practiceOnly {
+   if practice.mistakes > previousMistakes { followRequest = UUID() }
+   if accepted && practice.completedLoops > previousLoops && practiceMode.loopsWithoutDemo {
     _ = lesson.partCompleted(); followRequest = UUID()
    } else if accepted, practice.status == .finished { if lesson.partCompleted() { demonstrate() } }
   }
@@ -561,8 +566,8 @@ struct SongsView: View {
    lessonError = "This passage has no notes for the selected hand."; return
   }
   lesson.start(mode:practiceMode)
-  if practiceMode == .practiceOnly {
-   practice.start(selection:selection,repeatPassage:true); beginListening(afterSound:wasPlayingSound)
+  if practiceMode.loopsWithoutDemo {
+   practice.start(selection:selection,repeatPassage:true,restartOnMistake:practiceMode.restartsOnMistake); beginListening(afterSound:wasPlayingSound)
   } else { demonstrate() }
  }
  private func demonstrate() {
