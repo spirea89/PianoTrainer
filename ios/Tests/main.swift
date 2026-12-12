@@ -27,7 +27,7 @@ check(Pitch.rms([]) == 0, "Empty input level")
 check(Pitch.decibels(0) == -80, "Silent meter floor")
 check(abs(Pitch.decibels(0.1) + 20) < 0.001, "Meter decibel conversion")
 check(Pitch.decibels(2) == 0, "Meter upper bound")
-let song = PracticeSong.christmas
+let song = PracticeSong.christmasMelodyLegacy
 check(song.measures.count == 18, "Photo transcription has 18 measures including pickups")
 check(song.playback.count == 84, "Playback includes opening repeat")
 check(song.measures.flatMap(\.notes).count == 54, "54 written melody notes")
@@ -264,7 +264,7 @@ for i in 3...5 {
  if i < 5 { check(selected.status == .playing && turns.completedRounds == 0, "Partial performance cannot replay example") }
 }
 check(selected.status == .finished && turns.partCompleted() && turns.completedRounds == 1, "Only whole selected passage completes the alternating round")
-let originalSong = PracticeSong.christmas
+let originalSong = PracticeSong.christmasMelodyLegacy
 var draft = SongDraft(song:originalSong)
 check(draft.song().playback == originalSong.playback && draft.notes.count == 54, "Editor round-trip preserves opening repeat and written score")
 check(draft.song().measures.map(\.rest) == originalSong.measures.map(\.rest), "Editor round-trip preserves printed rests")
@@ -433,8 +433,50 @@ do {
  try FileManager.default.removeItem(at:libraryDirectory)
 } catch { check(false,"Local library roundtrip failed: \(error)") }
 
+// Rechecked against the supplied grand-staff photograph, including pickups,
+// independently sustained bass notes, the C-sharp, and repeat barlines.
+let completeChristmas = PracticeSong.christmas
+check(completeChristmas.usesGrandStaff && completeChristmas.staffLayout == .grand, "Christmas is explicitly a two-staff piano score")
+check(completeChristmas.playback.count == 84 && completeChristmas.measures.count == 18, "Both hands share the original melody's aligned step grid")
+let bassPitches = completeChristmas.measures.map { $0.notes.flatMap(\.chord).filter { !$0.tiedFromPrevious }.map(\.midi) }
+check(bassPitches == [[],[43],[48],[45],[50],[47],[52,47],[48,50],[43],[],[43,47],[50],[45,49],[50],[43],[47],[48,50],[43]], "All bass attacks and the bridge C-sharp match the photo")
+check(completeChristmas.measures[8].rest == 0 && completeChristmas.measures[17].rest == 0, "Repeat dots and final barline do not introduce invented rests")
+let completePlan = MelodyPlan(song:completeChristmas,selection:nil,bpm:60)
+check(completePlan.duration == 72, "Complete Christmas has 72 performed quarter beats, including the repeat")
+check(completePlan.pressedKeys(at:1.2) == Set([43,67]) && completePlan.pressedKeys(at:2.2) == Set([43,67]), "The first bass sol sounds with, and sustains under, the right hand")
+check(completePlan.events.indices.filter { completePlan.soundingDuration(at:$0) > 0 }.count == 115, "Playback includes 84 right-hand and 31 left-hand attacks")
+let completeEnds = Set(completeChristmas.measures.compactMap { $0.notes.last?.id })
+let completeSymbols = SongNotation.staffSymbols(notes:completeChristmas.playback,measureEnds:completeEnds,trailingRests:[:])
+let firstBass = completeSymbols.first { $0.hand == .left && $0.midi != nil }!
+check(firstBass.step == 1 && firstBass.beats == 3 && firstBass.lastStep == 5, "Bass dotted half is drawn once while five right-hand notes remain aligned above it")
+check(completeSymbols.contains { $0.step == 0 && $0.hand == .left && $0.midi == nil && $0.beats == 1 }, "Left pickup rest appears on the lower staff")
+check(completeSymbols.filter { $0.hand == .left && $0.midi != nil }.count == 31, "Bass notation does not draw repeated tied fragments at every melody onset")
+check(completeSymbols.filter { $0.hand == .right && $0.midi != nil }.count == 84, "Upper staff retains all right-hand melody attacks")
+var completePractice = SongPractice(notes:completeChristmas.playback,selection:1...5); completePractice.start(selection:1...5)
+for midi in [43,67] { for _ in 0..<Recognition.matchingFrames { completePractice.hear(440*pow(2,Double(midi-69)/12),quiet:false,tuning:[:]) } }
+check(completePractice.position == 2 && completePractice.remainingTones.map(\.midi) == [67], "Joint onset waits for both hands; held bass is not requested again")
+let grandJSON = Data("""
+{"version":2,"title":"Grand staff with resting bass","staffLayout":"grand","keySignature":"C major","beatsPerBar":3,"measures":[{"notes":[{"pitch":"C4","hand":"right","beats":3}]}]}
+""".utf8)
+let grandImport = try! SongFile.decode(grandJSON).song
+check(grandImport.usesGrandStaff && SongDraft(song:grandImport).usesGrandStaff, "Explicit two-staff layout survives a resting left hand and editing")
+check(try! SongFile.decode(SongFile.encode(grandImport)).song.staffLayout == .grand, "Two-staff metadata survives JSON roundtrip")
+check(SongFile.transcriptionPrompt.contains("TOP treble staff") && SongFile.transcriptionPrompt.contains("BOTTOM bass staff") && SongFile.transcriptionPrompt.contains("SAME measures"), "Photo prompt explicitly identifies simultaneous treble and bass parts")
+let upgradeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("PianoUpgradeTests-\(UUID().uuidString)")
+let upgradeStore = SongLibraryStore(url:upgradeDirectory.appendingPathComponent("songs.json"))
+do {
+ try upgradeStore.save([.christmasMelodyLegacy])
+ let upgraded = try upgradeStore.load()![0]
+ check(upgraded.playback == completeChristmas.playback && upgraded.usesGrandStaff, "Old saved untouched built-in upgrades to the complete grand staff")
+ var oldEdited = SongDraft(song:.christmasMelodyLegacy); oldEdited.update(0,midi:65)
+ try upgradeStore.save([oldEdited.song()])
+ let preserved = try upgradeStore.load()![0]
+ check(preserved.playback == oldEdited.song().playback && !preserved.usesGrandStaff, "User edits to the old built-in remain unchanged")
+ try FileManager.default.removeItem(at:upgradeDirectory)
+} catch { check(false,"Built-in upgrade failed: \(error)") }
+
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
- try! importedData.write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
+ try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }
 for path in CommandLine.arguments.dropFirst() where path.hasSuffix(".json") {
  do { let imported = try SongFile.decode(Data(contentsOf:URL(fileURLWithPath:path))); check(!imported.song.playback.isEmpty, "Example import: \(path)") }

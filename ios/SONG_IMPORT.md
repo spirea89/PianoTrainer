@@ -12,6 +12,7 @@ Photograph the page upright and flat, with good light and all staff lines visibl
   "title": "My melody",
   "keySignature": "C major",
   "beatsPerBar": 3,
+  "staffLayout": "treble",
   "measures": [
     {"notes": [
       {"pitch": "G4", "beats": 1.5},
@@ -31,6 +32,7 @@ Version 2 supports both hands and grouped notes. Version 1 melody files remain i
 - Supported signatures: C major, F major, G major. Supported meters: 2/4, 3/4, 4/4 (`beatsPerBar` 2, 3, 4). Other keys need explicit accidental pitches and a review explanation with a C-major display header. Other meters require a supported excerpt.
 - `beats` uses quarter-note units: 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4. Each note can have optional `syllable`, `restBefore` (same durations or 0), `uncertain`, and `tiedFromPrevious`.
 - A tie joins the same pitch and hand in the previous time step, with no rest. The first imported note cannot continue a missing note. Ties sustain during playback, including non-legato, and do not require another strike in practice.
+- Optional `staffLayout` is `"grand"` for right-hand treble above left-hand bass, or `"treble"` for one right-hand staff. The in-app prompt detects and explicitly supplies it. Older files infer it from hand labels. A grand staff stays visible even during a resting hand. Left-hand notes always enable both staves.
 - Optional `hand` is `"left"` or `"right"`; older files without a hand default to right. Optional `chord` is an array of simultaneous tones, such as `[{"pitch":"C3","hand":"left","tiedFromPrevious":true}]`. Each tone has a pitch, hand, and optional tie. Maximum eight distinct pitches per step, including the main pitch. Duplicate keys are rejected.
 - All pitches in a step share its duration. For unequal rhythms, split into steps at every onset/release and tie each held pitch separately. A tie on the main note applies only to its pitch, not the whole chord. Chord-tone ties apply individually. Thus a left-hand bass can sustain across changing right-hand notes without a fresh attack. This also applies when importing from ChatGPT; use the updated in-app prompt.
 - Microphone practice asks for the required keys individually in any order; Listen plays them simultaneously. There is no simultaneous chord verification.
@@ -42,7 +44,10 @@ The app imports data only; it does not execute content or follow URLs in the fil
 
 ## Examples
 
-`Examples/christmas.pianotrainer.json` is the complete built-in melody regression example. `o-brad-frumos-opening.pianotrainer.json` contains the pickup and first two full bars only; `silent-night-opening.pianotrainer.json` contains the first four bars only. Both photo examples are manually transcribed right-hand excerpts for reviewing the workflow, not complete scores.
+`Examples/christmas.pianotrainer.json` is the corrected complete two-hand built-in example from the original photograph. `o-brad-frumos-opening.pianotrainer.json` contains the pickup and first two full bars only; `silent-night-opening.pianotrainer.json` contains the first four bars only. Both photo examples are manually transcribed right-hand excerpts for reviewing the workflow, not complete scores.
 
 
 `Examples/two-hand-exercise.pianotrainer.json` is an original short exercise demonstrating a held left hand under a moving right hand, followed by a simultaneous ending. It can be imported and edited like any other song.
+
+
+For piano grand-staff photos, the prompt aligns both staves within each measure; it does not concatenate them. The app displays held notes with their reconstructed written durations independently on each staff. In particular, a dotted-half bass note below several melody notes appears once as a dotted half, while its audio sustains across those melody steps.

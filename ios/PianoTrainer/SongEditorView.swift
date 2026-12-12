@@ -38,6 +38,9 @@ struct SongEditorView: View {
        Text("2/4").tag(2); Text("3/4").tag(3); Text("4/4").tag(4)
       }
      }.pickerStyle(.menu)
+     Picker("Score layout",selection:Binding(get:{draft.usesGrandStaff ? SongStaffLayout.grand : .treble},set:{ value in change { $0.staffLayout = value } })) {
+      ForEach(SongStaffLayout.allCases,id: \.self) { Text($0.title).tag($0) }
+     }.pickerStyle(.menu)
      HStack {
       Button("Undo",systemImage:"arrow.uturn.backward") { restore(backward:true) }.disabled(undo.isEmpty)
       Button("Redo",systemImage:"arrow.uturn.forward") { restore(backward:false) }.disabled(redo.isEmpty)
@@ -205,7 +208,7 @@ private struct SongEditStaff: View {
  let onSelect: (Int) -> Void
  private let slot = 92.0
  private var header: Double { (draft.notes.first?.restBefore ?? 0) > 0 ? 132 : 92 }
- private var layout: SongScoreLayout { SongScoreLayout(notes:draft.notes,key:draft.keySignature) }
+ private var layout: SongScoreLayout { SongScoreLayout(notes:draft.notes,key:draft.keySignature,grandStaff:draft.usesGrandStaff) }
  var body: some View {
   if draft.notes.isEmpty {
    ContentUnavailableView("No notes yet",systemImage:"music.note",description:Text("Add a note to begin your song.")).frame(height:220)
@@ -218,15 +221,18 @@ private struct SongEditStaff: View {
        let annotations = SongNotation.toneAccidentals(measures:draft.measures,key:draft.keySignature)
        let ends = Set(draft.measures.compactMap { $0.notes.last?.id })
        let rests = Dictionary(uniqueKeysWithValues:draft.measures.filter { $0.rest > 0 }.compactMap { bar in bar.notes.last.map { ($0.id,bar.rest) } })
+       let symbols = SongNotation.staffSymbols(notes:draft.notes,measureEnds:ends,trailingRests:rests)
+       for symbol in symbols {
+        let note = draft.notes[symbol.step], x = header+28+Double(symbol.step)*slot
+        layout.drawSymbol(context,symbol:symbol,x:x,previousX:symbol.tieFromStep.map { header+28+Double($0)*slot },key:draft.keySignature,annotation:symbol.midi.flatMap { annotations[note.id]?[$0] })
+       }
        for (index,note) in draft.notes.enumerated() {
         let x = header+28+Double(index)*slot
         if note.id == selectedID { context.fill(Path(roundedRect:CGRect(x:x-24,y:8,width:48,height:size.height-16),cornerRadius:8),with:.color(.orange.opacity(0.2))) }
-        layout.drawNote(context,note:note,x:x,key:draft.keySignature,annotations:annotations[note.id] ?? [:])
         context.draw(Text(note.syllable).font(.system(size:11)),at:CGPoint(x:x,y:size.height-36))
         context.draw(Text(note.tones.map { "\($0.hand.short) \(Key(midi:$0.midi).practiceName(in:draft.keySignature))" }.joined(separator:" · ")).font(.system(size:11)).foregroundColor(.secondary),at:CGPoint(x:x,y:size.height-17))
-        ScoreInk.rest(context,beats:note.restBefore,x:x-43,bottom:layout.bottom(for:note.hand))
-        if let rest = rests[note.id] { ScoreInk.rest(context,beats:rest,x:x+38,bottom:layout.bottom(for:note.hand)) }
-        if note.tones.contains(where:{ $0.tiedFromPrevious }) && index > 0 { layout.drawTie(context,note:note,from:x-slot+12,to:x-12,key:draft.keySignature) }
+        layout.drawSharedRest(context,beats:note.restBefore,x:x-43)
+        if let rest = rests[note.id] { layout.drawSharedRest(context,beats:rest,x:x+38) }
         if ends.contains(note.id) {
          layout.drawBar(context,x:x+62)
         }

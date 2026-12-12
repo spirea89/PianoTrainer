@@ -20,7 +20,7 @@ struct PhotoSongHelpView: View {
       UIPasteboard.general.string = SongFile.transcriptionPrompt; copied = true
      }.buttonStyle(.borderedProminent)
      Text("This route uses ChatGPT outside the app. PianoTrainer does not upload photos or contact an AI service. Automatic in-app camera recognition is not implemented.").font(.callout).foregroundStyle(.secondary)
-     Text("Both hands can be labeled and colored. Simultaneous notes share a step; ties let one hand hold a key while the other plays new notes. Unclear readings should be marked for review.").font(.callout).foregroundStyle(.secondary)
+     Text("For a two-handed piano song, include both complete staves. The prompt identifies the upper treble/right-hand and lower bass/left-hand parts and aligns them by beat. Simultaneous notes share a step; ties let one hand hold a key while the other plays new notes. Unclear readings should be marked for review.").font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Show transcription prompt") {
       Text(SongFile.transcriptionPrompt).font(.system(.caption,design:.monospaced)).textSelection(.enabled).padding(.top)
      }

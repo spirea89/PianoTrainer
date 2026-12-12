@@ -598,10 +598,33 @@ enum ScoreInk {
  }
  static func rest(_ context: GraphicsContext,beats: Double,x: Double,bottom: Double) {
   guard beats > 0 else { return }
-  let value = SongNoteDuration(rawValue:beats) ?? .quarter
-  let symbol = value.baseBeats == 4 ? "𝄻" : (value.baseBeats == 2 ? "𝄼" : (value.baseBeats == 0.5 ? "𝄾" : (value.baseBeats == 0.25 ? "𝄿" : "𝄽")))
-  context.draw(Text(symbol).font(.system(size:26)),at:CGPoint(x:x,y:bottom-30))
-  if value.dotted { context.fill(Path(ellipseIn:CGRect(x:x+11,y:bottom-32,width:3,height:3)),with:.color(.primary)) }
+  let value = SongNoteDuration(rawValue:beats) ?? .quarter, cy = bottom-30
+  // Draw rests as vectors: the system text font does not reliably contain
+  // musical rest glyphs on iPhone, where they otherwise appear as boxes.
+  if value.baseBeats >= 2 {
+   let y = value.baseBeats == 4 ? bottom-45 : bottom-36
+   context.fill(Path(CGRect(x:x-7,y:y,width:14,height:6)),with:.color(.primary))
+  } else if value.baseBeats == 1 {
+   var path = Path(); path.move(to:CGPoint(x:x+4,y:cy-24))
+   path.addLine(to:CGPoint(x:x-3,y:cy-11)); path.addLine(to:CGPoint(x:x+6,y:cy+1)); path.addLine(to:CGPoint(x:x-2,y:cy+10))
+   path.addQuadCurve(to:CGPoint(x:x+4,y:cy+23),control:CGPoint(x:x-11,y:cy+12))
+   path.addQuadCurve(to:CGPoint(x:x-6,y:cy+14),control:CGPoint(x:x-8,y:cy+25))
+   path.addQuadCurve(to:CGPoint(x:x-4,y:cy+4),control:CGPoint(x:x-10,y:cy+7))
+   path.addLine(to:CGPoint(x:x-1,y:cy+1)); path.addLine(to:CGPoint(x:x-10,y:cy-11)); path.closeSubpath()
+   context.fill(path,with:.color(.primary))
+  } else {
+   let flags = value.baseBeats == 0.25 ? 2 : 1
+   var stem = Path(); stem.move(to:CGPoint(x:x+7,y:cy-13)); stem.addLine(to:CGPoint(x:x-4,y:cy+22))
+   context.stroke(stem,with:.color(.primary),lineWidth:2)
+   for flag in 0..<flags {
+    let y = cy-11+Double(flag)*12, offset = Double(flag)*4
+    context.fill(Path(ellipseIn:CGRect(x:x-7-offset,y:y-4,width:8,height:8)),with:.color(.primary))
+    var hook = Path(); hook.move(to:CGPoint(x:x-3-offset,y:y+3))
+    hook.addQuadCurve(to:CGPoint(x:x+7-offset,y:y-2),control:CGPoint(x:x+4-offset,y:y+5))
+    context.stroke(hook,with:.color(.primary),lineWidth:2)
+   }
+  }
+  if value.dotted { context.fill(Path(ellipseIn:CGRect(x:x+12,y:cy-2,width:3,height:3)),with:.color(.primary)) }
  }
  static func tie(_ context: GraphicsContext,from: Double,to: Double,y: Double) {
   var path = Path(); path.move(to:CGPoint(x:from,y:y))
@@ -655,10 +678,10 @@ struct SongScoreLayout {
  let left: (bottom: Double,height: Double)?
  private var leftOffset: Double { right.height-100 }
  var height: Double { left.map { $0.height+leftOffset } ?? right.height }
- init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil) {
+ init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil,grandStaff: Bool = false) {
   let tones = notes.flatMap(\.tones)
   right = ScoreInk.bounds(tones.filter { $0.hand == .right }.map(\.midi)+(wrong?.hand == .right ? [wrong!.midi] : []),keySignature:key)
-  left = (tones.contains { $0.hand == .left } || wrong?.hand == .left) ? ScoreInk.bounds(tones.filter { $0.hand == .left }.map(\.midi)+(wrong?.hand == .left ? [wrong!.midi] : []),keySignature:key,bass:true) : nil
+  left = (grandStaff || tones.contains { $0.hand == .left } || wrong?.hand == .left) ? ScoreInk.bounds(tones.filter { $0.hand == .left }.map(\.midi)+(wrong?.hand == .left ? [wrong!.midi] : []),keySignature:key,bass:true) : nil
  }
  func bottom(for hand: SongHand) -> Double { hand == .left ? (left.map { leftOffset+$0.bottom } ?? right.bottom) : right.bottom }
  func drawStaff(_ context: GraphicsContext,width: Double,key: SongKey,meter: Int) {
@@ -668,19 +691,23 @@ struct SongScoreLayout {
    let bottom = bottom(for:.left)
    ScoreInk.staff(context,width:width,bottom:bottom,signature:key != .cMajor,keySignature:key,bass:true)
    context.draw(Text("\(meter)\n4").font(.system(size:19,weight:.semibold)),at:CGPoint(x:76,y:bottom-30))
+   context.draw(Text("R · Right hand").font(.system(size:11,weight:.semibold)).foregroundColor(SongHand.right.color),at:CGPoint(x:63,y:right.bottom-78))
+   context.draw(Text("L · Left hand").font(.system(size:11,weight:.semibold)).foregroundColor(SongHand.left.color),at:CGPoint(x:63,y:bottom-78))
    var line = Path(); line.move(to:CGPoint(x:8,y:right.bottom-60)); line.addLine(to:CGPoint(x:8,y:bottom))
    context.stroke(line,with:.color(.secondary),lineWidth:2)
   }
  }
- func drawNote(_ context: GraphicsContext,note: SheetNote,x: Double,key: SongKey,dim: Bool = false,annotations: [Int:String] = [:],hands: SongHands = .both) {
-  for tone in note.tones {
-   ScoreInk.note(context,midi:tone.midi,x:x,bottom:bottom(for:tone.hand),beats:note.beats,color:tone.hand.color.opacity(dim || !hands.includes(tone.hand) ? 0.3 : 1),keySignature:key,annotation:annotations[tone.midi],bass:tone.hand == .left)
-  }
+ func drawSymbol(_ context: GraphicsContext,symbol: SongStaffSymbol,x: Double,previousX: Double?,key: SongKey,dim: Bool = false,annotation: String? = nil,hands: SongHands = .both) {
+  guard symbol.hand == .right || left != nil else { return }
+  let bottom = bottom(for:symbol.hand)
+  if let midi = symbol.midi {
+   ScoreInk.note(context,midi:midi,x:x,bottom:bottom,beats:symbol.beats,color:symbol.hand.color.opacity(dim || !hands.includes(symbol.hand) ? 0.3 : 1),keySignature:key,annotation:annotation,bass:symbol.hand == .left)
+   if let previousX { ScoreInk.tie(context,from:previousX+12,to:x-12,y:ScoreInk.y(midi,bottom:bottom,keySignature:key,bass:symbol.hand == .left)+17) }
+  } else { ScoreInk.rest(context,beats:symbol.beats,x:x,bottom:bottom) }
  }
- func drawTie(_ context: GraphicsContext,note: SheetNote,from: Double,to: Double,key: SongKey) {
-  for tone in note.tones where tone.tiedFromPrevious {
-   ScoreInk.tie(context,from:from,to:to,y:ScoreInk.y(tone.midi,bottom:bottom(for:tone.hand),keySignature:key,bass:tone.hand == .left)+17)
-  }
+ func drawSharedRest(_ context: GraphicsContext,beats: Double,x: Double) {
+  ScoreInk.rest(context,beats:beats,x:x,bottom:right.bottom)
+  if left != nil { ScoreInk.rest(context,beats:beats,x:x,bottom:bottom(for:.left)) }
  }
  func drawBar(_ context: GraphicsContext,x: Double) {
   for hand in SongHand.allCases where hand == .right || left != nil {
@@ -712,7 +739,7 @@ private struct ContinuousSongStaff: View {
   guard let wrong, song.playback.indices.contains(position) else { return .right }
   return song.playback[position].tones.min { abs($0.midi-wrong) < abs($1.midi-wrong) }?.hand ?? .right
  }
- private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) }) }
+ private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) },grandStaff:song.usesGrandStaff) }
  private var bottom: Double { layout.right.bottom }
  private var height: Double { layout.height }
  var body: some View {
@@ -730,6 +757,12 @@ private struct ContinuousSongStaff: View {
         let width = Double(selection.count)*slot
         context.fill(Path(roundedRect:CGRect(x:first,y:8,width:width,height:height-16),cornerRadius:8),with:.color(.blue.opacity(0.10)))
        }
+       let symbols = SongNotation.staffSymbols(notes:song.playback,measureEnds:ends,trailingRests:rests)
+       for symbol in symbols {
+        let note = song.playback[symbol.step], x = header+Double(symbol.step)*slot+28
+        let included = selection.map { $0.overlaps(symbol.step...symbol.lastStep) } ?? true
+        layout.drawSymbol(context,symbol:symbol,x:x,previousX:symbol.tieFromStep.map { header+Double($0)*slot+28 },key:song.keySignature,dim:!included,annotation:symbol.midi.flatMap { annotations[note.id]?[$0] },hands:hands)
+       }
        for (index,note) in song.playback.enumerated() {
         let x = header + Double(index)*slot + 28
         let included = selection?.contains(index) ?? true
@@ -737,17 +770,13 @@ private struct ContinuousSongStaff: View {
         if active {
          context.fill(Path(roundedRect: CGRect(x:x-24,y:8,width:48,height:height-16), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
         }
-        layout.drawNote(context,note:note,x:x,key:song.keySignature,dim:!included,annotations:annotations[note.id] ?? [:],hands:hands)
         context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:height-36))
         context.draw(Text(note.tones.map { "\($0.hand.short) \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" · ")).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:height-17))
         if ends.contains(note.id) {
          layout.drawBar(context,x:x+72)
         }
-        ScoreInk.rest(context,beats:note.restBefore,x:x-43,bottom:layout.bottom(for:note.hand))
-        if let rest = rests[note.id] { ScoreInk.rest(context,beats:rest,x:x+50,bottom:layout.bottom(for:note.hand)) }
-        if note.tones.contains(where:{ $0.tiedFromPrevious }) && index > 0 {
-         layout.drawTie(context,note:note,from:x-slot+12,to:x-12,key:song.keySignature)
-        }
+        layout.drawSharedRest(context,beats:note.restBefore,x:x-43)
+        if let rest = rests[note.id] { layout.drawSharedRest(context,beats:rest,x:x+50) }
         if active, let wrong {
          ScoreInk.note(context, midi: wrong, x: x+43, bottom: layout.bottom(for:wrongHand), beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature,bass:wrongHand == .left)
         }

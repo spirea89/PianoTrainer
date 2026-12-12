@@ -55,15 +55,21 @@ enum SongNoteDuration: Double, CaseIterable, Sendable {
  var baseBeats: Double { dotted ? rawValue/1.5 : rawValue }
  var flags: Int { baseBeats == 0.25 ? 2 : (baseBeats == 0.5 ? 1 : 0) }
 }
+enum SongStaffLayout: String, Codable, CaseIterable {
+ case treble, grand
+ var title: String { self == .grand ? "Two staves · both hands" : "One staff · right hand" }
+}
 struct PracticeSong: Codable, Sendable {
  var beatsPerBar: Int = 3
  var keySignature: SongKey = .gMajor
+ var staffLayout: SongStaffLayout? = nil
+ var usesGrandStaff: Bool { staffLayout == .grand || measures.flatMap(\.notes).flatMap(\.tones).contains { $0.hand == .left } }
  let title: String
  let measures: [SheetMeasure]
  // Written note IDs identify the transcription; playback unfolds repeats.
  // The scrolling staff uses playback indices to distinguish occurrences.
  let playback: [SheetNote]
- static let christmas: PracticeSong = {
+ static let christmasMelodyLegacy: PracticeSong = {
   var nextID = 0
   func bar(_ id: Int, _ entries: [(Int, Double, String)], rest: Double = 0) -> SheetMeasure {
    let notes = entries.map { midi, beats, text in
@@ -100,6 +106,45 @@ struct PracticeSong: Codable, Sendable {
   return PracticeSong(title: "We Wish You a Merry Christmas", measures: opening + ending,
                       playback: first + first + ending.flatMap(\.notes))
  }()
+ // The photographed score is a grand staff, not a melody-only arrangement.
+ // Each bass pitch is split over the shared onset grid with individual ties;
+ // notation merges these segments back into the printed half/dotted-half note.
+ static let christmas: PracticeSong = {
+  let bass: [Int:[(Int,Double)]] = [
+   1:[(43,3)], 2:[(48,3)], 3:[(45,3)], 4:[(50,3)],
+   5:[(47,3)], 6:[(52,2),(47,1)], 7:[(48,2),(50,1)], 8:[(43,2)],
+   10:[(43,2),(47,1)], 11:[(50,2)], 12:[(45,2),(49,1)], 13:[(50,2)],
+   14:[(43,3)], 15:[(47,3)], 16:[(48,2),(50,1)], 17:[(43,2)]
+  ]
+  let bars = christmasMelodyLegacy.measures.map { source -> SheetMeasure in
+   var bar = source
+   // The colon after the first Year is a repeat sign, not a quarter rest.
+   // Both two-beat endings complement their preceding one-beat pickups.
+   if bar.id == 8 || bar.id == 17 { bar.rest = 0 }
+   var beat = 0.0, previousBass: Int?
+   for index in bar.notes.indices {
+    var start = 0.0
+    var pitch: Int?
+    for (midi,duration) in bass[bar.id] ?? [] {
+     if beat >= start && beat < start+duration { pitch = midi; break }
+     start += duration
+    }
+    if let pitch { bar.notes[index].chord = [HandPitch(midi:pitch,hand:.left,tiedFromPrevious:previousBass == pitch)] }
+    previousBass = pitch; beat += bar.notes[index].beats
+   }
+   return bar
+  }
+  let order = Array(0...8)+Array(0...8)+Array(9...17)
+  return PracticeSong(beatsPerBar:3,keySignature:.gMajor,staffLayout:.grand,title:christmasMelodyLegacy.title,measures:bars,playback:order.flatMap { bars[$0].notes })
+ }()
+ // Upgrade only the untouched built-in melody from the previous app. Any
+ // edited or renamed version remains intact.
+ var upgradingLegacyChristmas: PracticeSong {
+  let old = Self.christmasMelodyLegacy
+  let matches = title == old.title && beatsPerBar == old.beatsPerBar && keySignature == old.keySignature && staffLayout == nil && playback == old.playback && measures.count == old.measures.count && zip(measures,old.measures).allSatisfy { $0.id == $1.id && $0.rest == $1.rest && $0.notes == $1.notes }
+  return matches ? Self.christmas : self
+ }
+
 }
 
 enum SongPassage {
@@ -402,12 +447,14 @@ struct SongDraft: Identifiable {
  var title: String
  var beatsPerBar: Int
  var keySignature: SongKey
+ var staffLayout: SongStaffLayout?
+ var usesGrandStaff: Bool { staffLayout == .grand || notes.flatMap(\.tones).contains { $0.hand == .left } }
  var reviewNotes: [String] = []
  private(set) var measures: [SheetMeasure]
  private var order: [Int]
  private var nextNoteID: Int
  init(song: PracticeSong) {
-  title = song.title; beatsPerBar = song.beatsPerBar; keySignature = song.keySignature
+  title = song.title; beatsPerBar = song.beatsPerBar; keySignature = song.keySignature; staffLayout = song.staffLayout
   measures = song.measures; nextNoteID = (song.measures.flatMap(\.notes).map(\.id).max() ?? -1)+1
   let owners = Dictionary(uniqueKeysWithValues: song.measures.flatMap { bar in bar.notes.map { ($0.id,bar.id) } })
   var sequence: [Int] = []
@@ -420,7 +467,7 @@ struct SongDraft: Identifiable {
   order = sequence.isEmpty ? song.measures.map(\.id) : sequence
  }
  init() {
-  title = "New song"; beatsPerBar = 3; keySignature = .cMajor
+  title = "New song"; beatsPerBar = 3; keySignature = .cMajor; staffLayout = nil
   measures = [SheetMeasure(id:0,notes:[SheetNote(id:0,midi:60,beats:1,syllable:"")],rest:0)]
   order = [0]; nextNoteID = 1
  }
@@ -494,7 +541,7 @@ struct SongDraft: Identifiable {
  func song() -> PracticeSong {
   let bars = Dictionary(uniqueKeysWithValues:measures.map { ($0.id,$0) })
   let cleanTitle = title.trimmingCharacters(in:.whitespacesAndNewlines)
-  return PracticeSong(beatsPerBar:beatsPerBar,keySignature:keySignature,title:cleanTitle.isEmpty ? "Untitled song" : cleanTitle,measures:measures,
+  return PracticeSong(beatsPerBar:beatsPerBar,keySignature:keySignature,staffLayout:staffLayout,title:cleanTitle.isEmpty ? "Untitled song" : cleanTitle,measures:measures,
                       playback:order.flatMap { bars[$0]?.notes ?? [] })
  }
 }
@@ -536,6 +583,53 @@ enum SongNotation {
     let prior = state[natural] ?? defaultAccidental(natural,key:key)
     if accidental != prior { symbols[note.id] = symbol(accidental) }
     state[natural] = accidental
+   }
+  }
+  return symbols
+ }
+}
+
+// A shared playback step may split a held bass note several times. Reconstruct
+// each hand's written lengths independently, keeping one horizontal time axis.
+struct SongStaffSymbol: Equatable {
+ let step: Int
+ let lastStep: Int
+ let hand: SongHand
+ let midi: Int?
+ let beats: Double
+ let tieFromStep: Int?
+}
+extension SongNotation {
+ static func staffSymbols(notes: [SheetNote], measureEnds: Set<Int>, trailingRests: [Int:Double]) -> [SongStaffSymbol] {
+  var symbols: [SongStaffSymbol] = []
+  var consumed: [Int:Set<Int>] = [:], silent: [SongHand:Set<Int>] = [:], previousHead: [Int:Int] = [:]
+  for index in notes.indices {
+   let note = notes[index]
+   for hand in SongHand.allCases {
+    let tones = note.tones.filter { $0.hand == hand }
+    if tones.isEmpty {
+     guard silent[hand]?.contains(index) != true else { continue }
+     var total = note.beats, last = index, best = index, beats = note.beats
+     while last+1 < notes.count && !measureEnds.contains(notes[last].id) && notes[last+1].restBefore == 0 && (trailingRests[notes[last].id] ?? 0) == 0 && !notes[last+1].tones.contains(where:{ $0.hand == hand }) {
+      last += 1; total += notes[last].beats
+      if SongNoteDuration(rawValue:total) != nil { best = last; beats = total }
+     }
+     for step in index...best { silent[hand,default:[]].insert(step) }
+     symbols.append(SongStaffSymbol(step:index,lastStep:best,hand:hand,midi:nil,beats:beats,tieFromStep:nil))
+    }
+    for tone in tones {
+     let voice = tone.midi+(hand == .left ? 0 : 128)
+     guard consumed[index]?.contains(voice) != true else { continue }
+     var total = note.beats, last = index, best = index, beats = note.beats
+     while last+1 < notes.count && !measureEnds.contains(notes[last].id) && notes[last+1].restBefore == 0 && (trailingRests[notes[last].id] ?? 0) == 0 && notes[last+1].tones.contains(where:{ $0.midi == tone.midi && $0.hand == hand && $0.tiedFromPrevious }) {
+      last += 1; total += notes[last].beats
+      if SongNoteDuration(rawValue:total) != nil { best = last; beats = total }
+     }
+     for step in index...best { consumed[step,default:[]].insert(voice) }
+     let tied = index > 0 && tone.tiedFromPrevious && note.restBefore == 0 && (trailingRests[notes[index-1].id] ?? 0) == 0 && notes[index-1].tones.contains { $0.midi == tone.midi && $0.hand == hand }
+     symbols.append(SongStaffSymbol(step:index,lastStep:best,hand:hand,midi:tone.midi,beats:beats,tieFromStep:tied ? previousHead[voice] : nil))
+     previousHead[voice] = index
+    }
    }
   }
   return symbols

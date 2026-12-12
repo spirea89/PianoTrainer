@@ -6,6 +6,7 @@
       "notes" : [
         {
           "beats" : 1,
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "We"
         }
@@ -15,26 +16,65 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "wish"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "you"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "a"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "mer"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "ry"
         }
@@ -44,16 +84,39 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "Christ"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "mas"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "we"
         }
@@ -63,26 +126,65 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "wish"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "you"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "B4",
           "syllable" : "a"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "mer"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "ry"
         }
@@ -92,16 +194,39 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "Christ"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "mas"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "we"
         }
@@ -111,26 +236,65 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "B4",
           "syllable" : "wish"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "B4",
           "syllable" : "you"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "C5",
           "syllable" : "a"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "B4",
           "syllable" : "mer"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "ry"
         }
@@ -140,21 +304,51 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "E3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "Christ"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "E3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "mas"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "and"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "a"
         }
@@ -164,16 +358,38 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "hap"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "py"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "New"
         }
@@ -183,16 +399,23 @@
       "notes" : [
         {
           "beats" : 2,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "Year"
         }
-      ],
-      "rest" : 1
+      ]
     },
     {
       "notes" : [
         {
           "beats" : 1,
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "Good"
         }
@@ -202,16 +425,38 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "tid"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "ings"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "we"
         }
@@ -221,11 +466,19 @@
       "notes" : [
         {
           "beats" : 2,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "bring"
         },
         {
           "beats" : 1,
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "for"
         }
@@ -235,16 +488,38 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "you"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "A2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "and"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C#3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "your"
         }
@@ -254,11 +529,19 @@
       "notes" : [
         {
           "beats" : 2,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "kin"
         },
         {
           "beats" : 1,
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "We"
         }
@@ -268,26 +551,65 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "B4",
           "syllable" : "wish"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "you"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "a"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "mer"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "ry"
         }
@@ -297,21 +619,52 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D5",
           "syllable" : "Christ"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "mas"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "and"
         },
         {
           "beats" : 0.5,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "B2",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "D4",
           "syllable" : "a"
         }
@@ -321,16 +674,38 @@
       "notes" : [
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "E4",
           "syllable" : "hap"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "C3",
+              "tiedFromPrevious" : true
+            }
+          ],
+          "hand" : "right",
           "pitch" : "A4",
           "syllable" : "py"
         },
         {
           "beats" : 1,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "D3"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "F#4",
           "syllable" : "New"
         }
@@ -340,11 +715,17 @@
       "notes" : [
         {
           "beats" : 2,
+          "chord" : [
+            {
+              "hand" : "left",
+              "pitch" : "G2"
+            }
+          ],
+          "hand" : "right",
           "pitch" : "G4",
           "syllable" : "Year"
         }
-      ],
-      "rest" : 1
+      ]
     }
   ],
   "playbackOrder" : [
@@ -376,6 +757,7 @@
     16,
     17
   ],
+  "staffLayout" : "grand",
   "title" : "We Wish You a Merry Christmas",
-  "version" : 1
+  "version" : 2
 }
