@@ -110,6 +110,7 @@ struct SongsView: View {
  private var song: PracticeSong { library.indices.contains(songIndex) ? library[songIndex] : .christmas }
  @State private var practice = SongPractice(notes: PracticeSong.christmas.playback)
  @State private var lesson = SongLesson()
+ @State private var practiceMode: SongPracticeMode = .listenAndPlay
  @State private var lessonError: String?
  @State private var feedback = PracticeKeyFeedback()
  @State private var chordFeedback = ChordKeyFeedback()
@@ -205,6 +206,9 @@ struct SongsView: View {
        currentMidi:player.isPlaying ? player.position.flatMap { song.playback.indices.contains($0) ? song.playback[$0].midi : nil } : feedback.note?.midi,
        correct:lesson.phase == .yourTurn ? (audio.pitches != nil ? chordFeedback.correct == chordFeedback.pitches : feedback.note?.correct) : nil,keySignature:song.keySignature,correctMIDIs:lesson.phase == .yourTurn && audio.pitches != nil ? chordFeedback.correct : nil)
      }
+     Picker("Practice mode",selection:$practiceMode) {
+      ForEach(SongPracticeMode.allCases,id: \.self) { Text($0.rawValue).tag($0) }
+     }.pickerStyle(.segmented).disabled(marking || requestingAudio)
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { pauseLesson() }
@@ -262,7 +266,7 @@ struct SongsView: View {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
      Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)").font(.caption).monospacedDigit()
      }
-     Text("Practice alternates automatically: the app plays your passage, then listens until you finish it, and repeats. Pause stops the cycle. Listen plays a separate preview; Loop Listen repeats that preview.").font(.callout).foregroundStyle(.secondary)
+     Text(practiceMode == .practiceOnly ? "Practice only listens to you. Finish the selected passage and it returns to its first note, repeating until Pause. With no passage marked, it loops the full song. Listen is available when you want a preview." : "Listen & play alternates automatically: the app plays your passage, then listens until you finish it, and repeats. Pause stops the cycle. Listen plays a separate preview; Loop Listen repeats that preview.").font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play both hands together, or roll the keys with a small delay. Practice gathers each required note before advancing. Quieter notes may need another strike; ambiguous octaves can be played separately. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
@@ -282,6 +286,7 @@ struct SongsView: View {
   }
   .onChange(of:audio.frame) { _, _ in
    guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
+   let previousLoops = practice.completedLoops
    var accepted: Bool
    if let pitches = audio.pitches {
     let targets = Set(practice.current?.tones.filter { hands.includes($0.hand) }.map(\.midi) ?? [])
@@ -297,7 +302,9 @@ struct SongsView: View {
     }
     accepted = practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack)
    }
-   if accepted, practice.status == .finished { if lesson.partCompleted() { demonstrate() } }
+   if accepted && practice.completedLoops > previousLoops && practiceMode == .practiceOnly {
+    _ = lesson.partCompleted(); followRequest = UUID()
+   } else if accepted, practice.status == .finished { if lesson.partCompleted() { demonstrate() } }
   }
   .onChange(of:audio.listening) { _, listening in
    if !listening { feedback.clear(); chordFeedback.clear() }
@@ -306,6 +313,10 @@ struct SongsView: View {
   .onChange(of:player.interruptionSerial) { _, _ in if lesson.phase != .idle { pauseLesson() } }
   .onChange(of:player.error) { _, error in
    if let error, lesson.phase == .demonstration { lessonError = error; pauseLesson() }
+  }
+  .onChange(of:practiceMode) { _, _ in
+   let active = lesson.phase == .demonstration || lesson.phase == .waitingForInput || lesson.phase == .yourTurn
+   if active { start() } else { stopAndReset() }
   }
   .onChange(of:hands) { _, _ in stopAndReset(); followRequest = UUID() }
   .onChange(of:repeats) { _, _ in stopAndReset() }
@@ -544,11 +555,15 @@ struct SongsView: View {
   player.stop(); audio.stop()
  }
  private func start() {
+  let wasPlayingSound = player.isPlaying || player.isPreparing
   stopAndReset()
   guard range.contains(where:{ index in song.playback[index].tones.contains { hands.includes($0.hand) } }) else {
    lessonError = "This passage has no notes for the selected hand."; return
   }
-  lesson.start(); demonstrate()
+  lesson.start(mode:practiceMode)
+  if practiceMode == .practiceOnly {
+   practice.start(selection:selection,repeatPassage:true); beginListening(afterSound:wasPlayingSound)
+  } else { demonstrate() }
  }
  private func demonstrate() {
   let id = UUID(); operation = id; requestingAudio = false; feedback.clear(); chordFeedback.clear(); heardRange = []

@@ -431,13 +431,20 @@ struct SongKeyboardLayout {
  }
 }
 
-// Only natural demo completion can hand control to the microphone.
+enum SongPracticeMode: String, CaseIterable {
+ case listenAndPlay = "Listen & play", practiceOnly = "Practice only"
+}
+// Demonstration handoff is guarded; practice-only mode starts input directly.
 struct SongLesson {
  enum Phase: Equatable { case idle, demonstration, waitingForInput, yourTurn, paused }
  private(set) var phase: Phase = .idle
  private(set) var completedRounds = 0
  private var resumeInput = false
- mutating func start() { completedRounds = 0; phase = .demonstration; resumeInput = false }
+ private(set) var mode: SongPracticeMode = .listenAndPlay
+ mutating func start(mode: SongPracticeMode = .listenAndPlay) {
+  self.mode = mode; completedRounds = 0
+  phase = mode == .practiceOnly ? .waitingForInput : .demonstration; resumeInput = false
+ }
  @discardableResult mutating func demonstrationFinished() -> Bool {
   guard phase == .demonstration else { return false }
   phase = .waitingForInput; return true
@@ -445,7 +452,9 @@ struct SongLesson {
  mutating func microphoneStarted() { if phase == .waitingForInput { phase = .yourTurn } }
  @discardableResult mutating func partCompleted() -> Bool {
   guard phase == .yourTurn else { return false }
-  completedRounds += 1; phase = .demonstration; return true
+  completedRounds += 1
+  phase = mode == .practiceOnly ? .yourTurn : .demonstration
+  return mode == .listenAndPlay
  }
  mutating func pause() {
   guard phase != .idle && phase != .paused else { return }

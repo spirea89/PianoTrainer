@@ -586,6 +586,35 @@ if CommandLine.arguments.contains("--benchmark-chords") {
  for _ in 0..<20 { let heard = PianoChord.detect(fixture,rate:48000); if heard.isEmpty { _ = Pitch.detect(Array(fixture.suffix(4096)),rate:48000) } }
  print("Song piano analysis average: \((Date.timeIntervalSinceReferenceDate-started)*1000/20) ms")
 }
+var practiceOnlyLesson = SongLesson()
+practiceOnlyLesson.start(mode:.practiceOnly)
+check(practiceOnlyLesson.phase == .waitingForInput && practiceOnlyLesson.completedRounds == 0, "Practice-only starts microphone readiness without a demonstration")
+check(!practiceOnlyLesson.demonstrationFinished(), "A stale demo callback cannot enter practice-only input")
+practiceOnlyLesson.microphoneStarted()
+check(practiceOnlyLesson.phase == .yourTurn, "Practice-only enters the student's turn directly")
+let loopNotes = [SheetNote(id:0,midi:60,beats:1,syllable:""),SheetNote(id:1,midi:62,beats:1,syllable:""),SheetNote(id:2,midi:64,beats:1,syllable:""),SheetNote(id:3,midi:65,beats:1,syllable:"")]
+var listeningLoop = SongPractice(notes:loopNotes)
+listeningLoop.start(selection:1...2,repeatPassage:true)
+for midi in [62,64] { for _ in 0..<Recognition.matchingFrames { listeningLoop.hearPitches([midi],quiet:false) } }
+check(listeningLoop.position == 1 && listeningLoop.completedLoops == 1 && listeningLoop.status == .playing, "Practice-only returns to the selected first note, not the song's first note")
+check(!practiceOnlyLesson.partCompleted() && practiceOnlyLesson.phase == .yourTurn && practiceOnlyLesson.completedRounds == 1, "A completed silent round keeps listening and never requests playback")
+for _ in 0..<Recognition.matchingFrames { listeningLoop.hearPitches([65],quiet:false) }
+check(listeningLoop.position == 1 && listeningLoop.completedLoops == 1, "A note beyond the selected end cannot extend the loop")
+listeningLoop.pause(); practiceOnlyLesson.pause()
+practiceOnlyLesson.microphoneStarted()
+check(practiceOnlyLesson.phase == .paused && listeningLoop.status == .paused, "Pause blocks late input callbacks in practice-only mode")
+practiceOnlyLesson.resume(); listeningLoop.resume()
+check(practiceOnlyLesson.phase == .waitingForInput && listeningLoop.position == 1 && practiceOnlyLesson.completedRounds == 1, "Resume preserves practice-only position and rounds without a demo")
+practiceOnlyLesson.microphoneStarted()
+var singleChordLoop = SongPractice(notes:twoHands.playback)
+singleChordLoop.start(selection:0...0,repeatPassage:true)
+for _ in 0..<10 { singleChordLoop.hearPitches([48,64],quiet:false) }
+check(singleChordLoop.completedLoops == 1 && singleChordLoop.position == 0, "One-note/chord practice-only loop does not race through held keys")
+singleChordLoop.hearPitches([48,64],quiet:false,attack:true); singleChordLoop.hearPitches([48,64],quiet:false)
+check(singleChordLoop.completedLoops == 2, "Fresh strike completes another single-chord loop")
+practiceOnlyLesson.start(mode:.listenAndPlay)
+check(practiceOnlyLesson.phase == .demonstration && practiceOnlyLesson.completedRounds == 0, "Switching back to Listen & play restores demonstration-first behavior")
+
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }
