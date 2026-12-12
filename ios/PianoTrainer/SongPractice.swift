@@ -55,6 +55,16 @@ enum SongNoteDuration: Double, CaseIterable, Sendable {
  var baseBeats: Double { dotted ? rawValue/1.5 : rawValue }
  var flags: Int { baseBeats == 0.25 ? 2 : (baseBeats == 0.5 ? 1 : 0) }
 }
+enum SongClef: String, Codable, CaseIterable {
+ case treble, bass
+ var title: String { self == .treble ? "Treble clef" : "Bass clef" }
+ // E4 is the treble bottom line; G2 is the bass bottom line.
+ func stepsAboveBottom(_ midi: Int,key: SongKey) -> Int {
+  let pitch = SongNotation.naturalPitch(midi,key:key)
+  let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
+  return (pitch/12-1)*7+steps[pitch%12]-(self == .bass ? 18 : 30)
+ }
+}
 enum SongStaffLayout: String, Codable, CaseIterable {
  case treble, grand
  var title: String { self == .grand ? "Two staves · both hands" : "One staff · right hand" }
@@ -63,6 +73,8 @@ struct PracticeSong: Codable, Sendable {
  var beatsPerBar: Int = 3
  var keySignature: SongKey = .gMajor
  var staffLayout: SongStaffLayout? = nil
+ var leftHandClef: SongClef? = nil
+ var effectiveLeftClef: SongClef { leftHandClef ?? .bass }
  var usesGrandStaff: Bool { staffLayout == .grand || measures.flatMap(\.notes).flatMap(\.tones).contains { $0.hand == .left } }
  let title: String
  let measures: [SheetMeasure]
@@ -135,13 +147,13 @@ struct PracticeSong: Codable, Sendable {
    return bar
   }
   let order = Array(0...8)+Array(0...8)+Array(9...17)
-  return PracticeSong(beatsPerBar:3,keySignature:.gMajor,staffLayout:.grand,title:christmasMelodyLegacy.title,measures:bars,playback:order.flatMap { bars[$0].notes })
+  return PracticeSong(beatsPerBar:3,keySignature:.gMajor,staffLayout:.grand,leftHandClef:.bass,title:christmasMelodyLegacy.title,measures:bars,playback:order.flatMap { bars[$0].notes })
  }()
  // Upgrade only the untouched built-in melody from the previous app. Any
  // edited or renamed version remains intact.
  var upgradingLegacyChristmas: PracticeSong {
   let old = Self.christmasMelodyLegacy
-  let matches = title == old.title && beatsPerBar == old.beatsPerBar && keySignature == old.keySignature && staffLayout == nil && playback == old.playback && measures.count == old.measures.count && zip(measures,old.measures).allSatisfy { $0.id == $1.id && $0.rest == $1.rest && $0.notes == $1.notes }
+  let matches = title == old.title && beatsPerBar == old.beatsPerBar && keySignature == old.keySignature && staffLayout == nil && leftHandClef == nil && playback == old.playback && measures.count == old.measures.count && zip(measures,old.measures).allSatisfy { $0.id == $1.id && $0.rest == $1.rest && $0.notes == $1.notes }
   return matches ? Self.christmas : self
  }
 
@@ -448,13 +460,15 @@ struct SongDraft: Identifiable {
  var beatsPerBar: Int
  var keySignature: SongKey
  var staffLayout: SongStaffLayout?
+ var leftHandClef: SongClef?
+ var effectiveLeftClef: SongClef { leftHandClef ?? .bass }
  var usesGrandStaff: Bool { staffLayout == .grand || notes.flatMap(\.tones).contains { $0.hand == .left } }
  var reviewNotes: [String] = []
  private(set) var measures: [SheetMeasure]
  private var order: [Int]
  private var nextNoteID: Int
  init(song: PracticeSong) {
-  title = song.title; beatsPerBar = song.beatsPerBar; keySignature = song.keySignature; staffLayout = song.staffLayout
+  title = song.title; beatsPerBar = song.beatsPerBar; keySignature = song.keySignature; staffLayout = song.staffLayout; leftHandClef = song.leftHandClef
   measures = song.measures; nextNoteID = (song.measures.flatMap(\.notes).map(\.id).max() ?? -1)+1
   let owners = Dictionary(uniqueKeysWithValues: song.measures.flatMap { bar in bar.notes.map { ($0.id,bar.id) } })
   var sequence: [Int] = []
@@ -467,7 +481,7 @@ struct SongDraft: Identifiable {
   order = sequence.isEmpty ? song.measures.map(\.id) : sequence
  }
  init() {
-  title = "New song"; beatsPerBar = 3; keySignature = .cMajor; staffLayout = nil
+  title = "New song"; beatsPerBar = 3; keySignature = .cMajor; staffLayout = nil; leftHandClef = .treble
   measures = [SheetMeasure(id:0,notes:[SheetNote(id:0,midi:60,beats:1,syllable:"")],rest:0)]
   order = [0]; nextNoteID = 1
  }
@@ -541,7 +555,7 @@ struct SongDraft: Identifiable {
  func song() -> PracticeSong {
   let bars = Dictionary(uniqueKeysWithValues:measures.map { ($0.id,$0) })
   let cleanTitle = title.trimmingCharacters(in:.whitespacesAndNewlines)
-  return PracticeSong(beatsPerBar:beatsPerBar,keySignature:keySignature,staffLayout:staffLayout,title:cleanTitle.isEmpty ? "Untitled song" : cleanTitle,measures:measures,
+  return PracticeSong(beatsPerBar:beatsPerBar,keySignature:keySignature,staffLayout:staffLayout,leftHandClef:leftHandClef,title:cleanTitle.isEmpty ? "Untitled song" : cleanTitle,measures:measures,
                       playback:order.flatMap { bars[$0]?.notes ?? [] })
  }
 }

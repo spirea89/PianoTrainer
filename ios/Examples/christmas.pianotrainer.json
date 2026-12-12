@@ -1,6 +1,7 @@
 {
   "beatsPerBar" : 3,
   "keySignature" : "G major",
+  "leftHandClef" : "bass",
   "measures" : [
     {
       "notes" : [

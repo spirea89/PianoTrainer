@@ -323,6 +323,11 @@ struct SongsView: View {
     """
     if let imported = try? SongFile.decode(Data(json.utf8)) { library.append(imported.song); songIndex = library.count-1; resetSongSelection() }
    }
+   if CommandLine.arguments.contains("--preview-left-treble") {
+    let notes = [SheetNote(id:0,midi:64,beats:1,syllable:"",hand:.left),SheetNote(id:1,midi:67,beats:1,syllable:""),SheetNote(id:2,midi:67,beats:2,syllable:"")]
+    let example = PracticeSong(beatsPerBar:4,keySignature:.cMajor,staffLayout:.grand,leftHandClef:.treble,title:"Mi4 left, sol4 right",measures:[SheetMeasure(id:0,notes:notes,rest:0)],playback:notes)
+    library.append(example); songIndex = library.count-1; resetSongSelection()
+   }
    if CommandLine.arguments.contains("--preview-import-song") {
     let json = """
     {"version":1,"title":"Photo draft — review first","keySignature":"F major","beatsPerBar":2,"measures":[{"notes":[{"pitch":"Bb4","beats":0.75,"uncertain":true},{"pitch":"Bb4","beats":0.25,"tiedFromPrevious":true},{"pitch":"C5","beats":1}]}],"reviewNotes":["Upper-staff melody only. Check it against the photo before Apply."]}
@@ -576,9 +581,8 @@ struct SongsView: View {
 enum ScoreInk {
  static let spacing = 15.0
  static func y(_ midi: Int, bottom: Double,keySignature: SongKey = .gMajor,bass: Bool = false) -> Double {
-  let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
-  let pitch = SongNotation.naturalPitch(midi,key:keySignature)
-  return bottom - Double((pitch / 12 - 1) * 7 + steps[pitch % 12] - (bass ? 18 : 30)) * spacing / 2
+  let clef: SongClef = bass ? .bass : .treble
+  return bottom-Double(clef.stepsAboveBottom(midi,key:keySignature))*spacing/2
  }
  static func bounds(_ midis: [Int],keySignature: SongKey = .gMajor,bass: Bool = false) -> (bottom: Double,height: Double) {
   let offsets = midis.map { y($0,bottom:136,keySignature:keySignature,bass:bass) }
@@ -676,20 +680,23 @@ struct SongHandLegend: View {
 struct SongScoreLayout {
  let right: (bottom: Double,height: Double)
  let left: (bottom: Double,height: Double)?
+ let leftClef: SongClef
  private var leftOffset: Double { right.height-100 }
  var height: Double { left.map { $0.height+leftOffset } ?? right.height }
- init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil,grandStaff: Bool = false) {
+ init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil,grandStaff: Bool = false,leftClef: SongClef = .bass) {
+  self.leftClef = leftClef
   let tones = notes.flatMap(\.tones)
   right = ScoreInk.bounds(tones.filter { $0.hand == .right }.map(\.midi)+(wrong?.hand == .right ? [wrong!.midi] : []),keySignature:key)
-  left = (grandStaff || tones.contains { $0.hand == .left } || wrong?.hand == .left) ? ScoreInk.bounds(tones.filter { $0.hand == .left }.map(\.midi)+(wrong?.hand == .left ? [wrong!.midi] : []),keySignature:key,bass:true) : nil
+  left = (grandStaff || tones.contains { $0.hand == .left } || wrong?.hand == .left) ? ScoreInk.bounds(tones.filter { $0.hand == .left }.map(\.midi)+(wrong?.hand == .left ? [wrong!.midi] : []),keySignature:key,bass:leftClef == .bass) : nil
  }
+ func isBass(_ hand: SongHand) -> Bool { hand == .left && leftClef == .bass }
  func bottom(for hand: SongHand) -> Double { hand == .left ? (left.map { leftOffset+$0.bottom } ?? right.bottom) : right.bottom }
  func drawStaff(_ context: GraphicsContext,width: Double,key: SongKey,meter: Int) {
   ScoreInk.staff(context,width:width,bottom:right.bottom,signature:key != .cMajor,keySignature:key)
   context.draw(Text("\(meter)\n4").font(.system(size:19,weight:.semibold)),at:CGPoint(x:76,y:right.bottom-30))
   if left != nil {
    let bottom = bottom(for:.left)
-   ScoreInk.staff(context,width:width,bottom:bottom,signature:key != .cMajor,keySignature:key,bass:true)
+   ScoreInk.staff(context,width:width,bottom:bottom,signature:key != .cMajor,keySignature:key,bass:leftClef == .bass)
    context.draw(Text("\(meter)\n4").font(.system(size:19,weight:.semibold)),at:CGPoint(x:76,y:bottom-30))
    context.draw(Text("R · Right hand").font(.system(size:11,weight:.semibold)).foregroundColor(SongHand.right.color),at:CGPoint(x:63,y:right.bottom-78))
    context.draw(Text("L · Left hand").font(.system(size:11,weight:.semibold)).foregroundColor(SongHand.left.color),at:CGPoint(x:63,y:bottom-78))
@@ -701,8 +708,8 @@ struct SongScoreLayout {
   guard symbol.hand == .right || left != nil else { return }
   let bottom = bottom(for:symbol.hand)
   if let midi = symbol.midi {
-   ScoreInk.note(context,midi:midi,x:x,bottom:bottom,beats:symbol.beats,color:symbol.hand.color.opacity(dim || !hands.includes(symbol.hand) ? 0.3 : 1),keySignature:key,annotation:annotation,bass:symbol.hand == .left)
-   if let previousX { ScoreInk.tie(context,from:previousX+12,to:x-12,y:ScoreInk.y(midi,bottom:bottom,keySignature:key,bass:symbol.hand == .left)+17) }
+   ScoreInk.note(context,midi:midi,x:x,bottom:bottom,beats:symbol.beats,color:symbol.hand.color.opacity(dim || !hands.includes(symbol.hand) ? 0.3 : 1),keySignature:key,annotation:annotation,bass:isBass(symbol.hand))
+   if let previousX { ScoreInk.tie(context,from:previousX+12,to:x-12,y:ScoreInk.y(midi,bottom:bottom,keySignature:key,bass:isBass(symbol.hand))+17) }
   } else { ScoreInk.rest(context,beats:symbol.beats,x:x,bottom:bottom) }
  }
  func drawSharedRest(_ context: GraphicsContext,beats: Double,x: Double) {
@@ -739,7 +746,7 @@ private struct ContinuousSongStaff: View {
   guard let wrong, song.playback.indices.contains(position) else { return .right }
   return song.playback[position].tones.min { abs($0.midi-wrong) < abs($1.midi-wrong) }?.hand ?? .right
  }
- private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) },grandStaff:song.usesGrandStaff) }
+ private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) },grandStaff:song.usesGrandStaff,leftClef:song.effectiveLeftClef) }
  private var bottom: Double { layout.right.bottom }
  private var height: Double { layout.height }
  var body: some View {
@@ -778,7 +785,7 @@ private struct ContinuousSongStaff: View {
         layout.drawSharedRest(context,beats:note.restBefore,x:x-43)
         if let rest = rests[note.id] { layout.drawSharedRest(context,beats:rest,x:x+50) }
         if active, let wrong {
-         ScoreInk.note(context, midi: wrong, x: x+43, bottom: layout.bottom(for:wrongHand), beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature,bass:wrongHand == .left)
+         ScoreInk.note(context, midi: wrong, x: x+43, bottom: layout.bottom(for:wrongHand), beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature,bass:layout.isBass(wrongHand))
         }
        }
       }

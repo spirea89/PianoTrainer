@@ -41,6 +41,16 @@ struct SongEditorView: View {
      Picker("Score layout",selection:Binding(get:{draft.usesGrandStaff ? SongStaffLayout.grand : .treble},set:{ value in change { $0.staffLayout = value } })) {
       ForEach(SongStaffLayout.allCases,id: \.self) { Text($0.title).tag($0) }
      }.pickerStyle(.menu)
+     if draft.usesGrandStaff {
+      HStack {
+       Text("Left-hand clef")
+       Spacer()
+       Picker("Left-hand clef",selection:Binding(get:{draft.effectiveLeftClef},set:{ value in change { $0.leftHandClef = value } })) {
+        ForEach(SongClef.allCases,id: \.self) { Text($0.title).tag($0) }
+       }.pickerStyle(.menu).labelsHidden()
+      }
+      Text("Treble uses the same note positions as the upper staff. Changing clef keeps every pitch and octave unchanged.").font(.caption).foregroundStyle(.secondary)
+     }
      HStack {
       Button("Undo",systemImage:"arrow.uturn.backward") { restore(backward:true) }.disabled(undo.isEmpty)
       Button("Redo",systemImage:"arrow.uturn.forward") { restore(backward:false) }.disabled(redo.isEmpty)
@@ -208,7 +218,7 @@ private struct SongEditStaff: View {
  let onSelect: (Int) -> Void
  private let slot = 92.0
  private var header: Double { (draft.notes.first?.restBefore ?? 0) > 0 ? 132 : 92 }
- private var layout: SongScoreLayout { SongScoreLayout(notes:draft.notes,key:draft.keySignature,grandStaff:draft.usesGrandStaff) }
+ private var layout: SongScoreLayout { SongScoreLayout(notes:draft.notes,key:draft.keySignature,grandStaff:draft.usesGrandStaff,leftClef:draft.effectiveLeftClef) }
  var body: some View {
   if draft.notes.isEmpty {
    ContentUnavailableView("No notes yet",systemImage:"music.note",description:Text("Add a note to begin your song.")).frame(height:220)

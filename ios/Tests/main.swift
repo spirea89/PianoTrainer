@@ -475,6 +475,33 @@ do {
  try FileManager.default.removeItem(at:upgradeDirectory)
 } catch { check(false,"Built-in upgrade failed: \(error)") }
 
+// A hand selects the staff, while its clef determines written position.
+check(SongClef.treble.stepsAboveBottom(64,key:.cMajor) == 0, "Mi4 is on the bottom line of either treble staff")
+check(SongClef.treble.stepsAboveBottom(67,key:.cMajor) == 2, "Sol4 is on the second line of a treble staff")
+check(SongClef.bass.stepsAboveBottom(64,key:.cMajor) == 12, "Mi4 correctly needs ledger lines above a bass staff")
+check(SongClef.bass.stepsAboveBottom(43,key:.gMajor) == 0, "Sol2 remains on the bass bottom line")
+let clefJSON = Data("""
+{"version":2,"title":"Mi4 left then sol4 right","staffLayout":"grand","leftHandClef":"treble","keySignature":"C major","beatsPerBar":4,"measures":[{"notes":[{"pitch":"E4","hand":"left","beats":1},{"pitch":"G4","hand":"right","beats":1},{"pitch":"G4","hand":"right","beats":2}]}]}
+""".utf8)
+let clefSong = try! SongFile.decode(clefJSON).song
+check(clefSong.effectiveLeftClef == .treble && clefSong.playback.map(\.midi) == [64,67,67], "Import preserves the lower treble clef and exact screenshot pitches")
+var clefDraft = SongDraft(song:clefSong); clefDraft.leftHandClef = .bass
+check(clefDraft.song().playback == clefSong.playback && clefDraft.song().effectiveLeftClef == .bass, "Switching clef does not change note pitches, hand assignments, or timing")
+check(MelodyPlan(song:clefDraft.song(),selection:nil,bpm:60).events.map(\.midi) == MelodyPlan(song:clefSong,selection:nil,bpm:60).events.map(\.midi), "Clef choice does not transpose playback")
+check(try! SongFile.decode(SongFile.encode(clefSong)).song.effectiveLeftClef == .treble, "Lower clef survives JSON roundtrip")
+check(SongDraft().effectiveLeftClef == .treble, "New beginner songs start with matching treble clefs")
+check(completeChristmas.effectiveLeftClef == .bass && grandImport.effectiveLeftClef == .bass, "Existing piano scores and imports without clef keep bass notation")
+let clefDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("PianoClefTests-\(UUID().uuidString)")
+let clefStore = SongLibraryStore(url:clefDirectory.appendingPathComponent("songs.json"))
+do {
+ try clefStore.save([clefSong,grandImport])
+ let restored = try clefStore.load()!
+ check(restored[0].effectiveLeftClef == .treble && restored[1].effectiveLeftClef == .bass, "Local storage restores chosen clefs and older implicit bass defaults")
+ try FileManager.default.removeItem(at:clefDirectory)
+} catch { check(false,"Clef save/load failed: \(error)") }
+let badClefJSON = Data(String(data:clefJSON,encoding:.utf8)!.replacingOccurrences(of:"\"leftHandClef\":\"treble\"",with:"\"leftHandClef\":\"alto\"").utf8)
+check((try? SongFile.decode(badClefJSON)) == nil, "Unsupported lower clefs are rejected explicitly")
+
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }
