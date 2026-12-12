@@ -502,6 +502,90 @@ do {
 let badClefJSON = Data(String(data:clefJSON,encoding:.utf8)!.replacingOccurrences(of:"\"leftHandClef\":\"treble\"",with:"\"leftHandClef\":\"alto\"").utf8)
 check((try? SongFile.decode(badClefJSON)) == nil, "Unsupported lower clefs are rejected explicitly")
 
+// Polyphonic microphone fixtures use independently decaying piano harmonics,
+// unequal hand volumes, and slight detuning. They are not real-piano recordings.
+func pianoMix(_ tones: [(Int,Double,Double)],rate: Double = 48000,harmonics: [Double] = [1,0.35,0.14,0.06,0.035,0.02],frames: Int = PianoChord.windowSize) -> [Float] {
+ var result = [Float](repeating:0,count:frames)
+ for (midi,amplitude,cents) in tones {
+  let frequency = 440*pow(2,(Double(midi-69)+cents/100)/12)
+  for frame in result.indices {
+   let t = Double(frame)/rate
+   var sample = 0.0
+   for (index,strength) in harmonics.enumerated() {
+    sample += strength*sin(2*Double.pi*frequency*Double(index+1)*t+Double(index)*0.17)
+   }
+   result[frame] += Float(amplitude*sample*exp(-1.5*t))
+  }
+ }
+ return result
+}
+for rate in [44100.0,48000.0] {
+ for tones: [(Int,Double,Double)] in [[(43,0.18,0),(67,0.12,0)],[(48,0.18,0),(64,0.08,0)],[(60,0.10,0),(64,0.10,0),(67,0.10,0)],[(64,0.14,0),(65,0.12,0)],[(57,0.14,0),(69,0.12,0)],[(43,0.18,0),(67,0.035,0)],[(48,0.1,-20),(64,0.1,22)]] {
+  let pitches = PianoChord.detect(pianoMix(tones,rate:rate),rate:rate)
+  let expected = Set(tones.map { $0.0 })
+  check(pitches == expected,"Piano chord \(expected.sorted()) at \(rate), heard \(pitches.sorted())")
+ }
+ for midi in [21,24,36,43,48,60,67,81,96,108] {
+  let heard = PianoChord.detect(pianoMix([(midi,0.18,0)],rate:rate),rate:rate)
+  check(heard == [midi],"Single piano MIDI \(midi) does not invent a chord: \(heard.sorted())")
+ }
+}
+check(PianoChord.detect([],rate:48000).isEmpty && PianoChord.detect([Float](repeating:0,count:8192),rate:48000).isEmpty,"Polyphonic silence and short buffers reject notes")
+var chordNoiseState: UInt64 = 1234567
+let chordNoise: [Float] = (0..<8192).map { _ in chordNoiseState = chordNoiseState &* 6364136223846793005 &+ 1; return Float(Double(chordNoiseState>>32)/Double(UInt32.max)-0.5)*0.06 }
+check(PianoChord.detect(chordNoise,rate:48000).isEmpty,"Broadband noise does not satisfy chord targets")
+let calibratedChord = PianoChord.detect(pianoMix([(48,0.15,65),(64,0.12,-60)]),rate:48000,tuning:[48:440*pow(2,(Double(48-69)+0.65)/12),64:440*pow(2,(Double(64-69)-0.60)/12)])
+check(calibratedChord == [48,64],"Chord detection uses calibrated key frequencies")
+var concurrent = SongPractice(notes:twoHands.playback); concurrent.start()
+concurrent.hearPitches([48,64],quiet:false)
+check(concurrent.position == 0,"One mixed frame is not enough")
+concurrent.hearPitches([48,64],quiet:false)
+check(concurrent.position == 1,"Two stable mixed frames accept both required notes in one step")
+var rolled = SongPractice(notes:twoHands.playback); rolled.start()
+for _ in 0..<2 { rolled.hearPitches([48],quiet:false) }
+check(rolled.position == 0 && rolled.acceptedPitches == [48],"Earlier hand is retained while waiting for quieter/later hand")
+rolled.hearPitches([48,64],quiet:false)
+rolled.hearPitches([64],quiet:false)
+check(rolled.position == 1,"A slightly rolled chord advances after both keys are confirmed")
+var wrongChord = SongPractice(notes:twoHands.playback); wrongChord.start()
+for _ in 0..<3 { wrongChord.hearPitches([48,65],quiet:false) }
+check(wrongChord.position == 0 && wrongChord.wrongMidi == 65,"Adjacent wrong key does not replace the required chord pitch")
+let repeatChordNotes = [twoHands.playback[0],twoHands.playback[0]]
+var heldChord = SongPractice(notes:repeatChordNotes); heldChord.start()
+for _ in 0..<8 { heldChord.hearPitches([48,64],quiet:false) }
+check(heldChord.position == 1,"Holding a chord does not pass its repeated occurrence")
+heldChord.hearPitches([48,64],quiet:false,attack:true); heldChord.hearPitches([48,64],quiet:false)
+check(heldChord.status == .finished,"Fresh attack rearms a repeated chord")
+var releasedChord = SongPractice(notes:repeatChordNotes); releasedChord.start()
+for _ in 0..<2 { releasedChord.hearPitches([48,64],quiet:false) }
+for _ in 0..<2 { releasedChord.hearPitches([],quiet:false) }
+for _ in 0..<2 { releasedChord.hearPitches([48,64],quiet:false) }
+check(releasedChord.status == .finished,"Per-key disappearance rearms a repeated chord without total room silence")
+var chordColors = ChordKeyFeedback()
+chordColors.observe([48,64],expected:[48,64],quiet:false,attack:false)
+chordColors.observe([48,64],expected:[55],quiet:false,attack:false)
+check(chordColors.pitches == [48,64] && chordColors.correct == [48,64],"Both accepted keys stay green across cursor advance")
+chordColors.observe([48,65],expected:[48,64],quiet:false,attack:true)
+check(chordColors.correct == [48] && chordColors.pitches == [48,65],"Mixed keyboard feedback colors correct and wrong pitches independently")
+
+let earlyHand = pianoMix([(48,0.16,0)],frames:16000)
+let lateHand = pianoMix([(64,0.07,0)],frames:16000)
+let staggeredHands = earlyHand.indices.map { index in earlyHand[index]+(index >= 2400 ? lateHand[index-2400] : 0) }
+var staggeredPractice = SongPractice(notes:twoHands.playback); staggeredPractice.start(selection:0...0)
+for end in stride(from:8192,through:12288,by:1024) {
+ let detected = PianoChord.detect(Array(staggeredHands[(end-8192)..<end]),rate:48000)
+ staggeredPractice.hearPitches(detected,quiet:false)
+}
+check(staggeredPractice.status == .finished,"A softer hand arriving 50 ms late completes the chord through real overlapping analysis windows")
+let synthesizedChord = MelodyPlan(song:twoHands,selection:0...0,bpm:60).samples(rate:48000)
+let synthesizedDetected = PianoChord.detect(Array(synthesizedChord.prefix(PianoChord.windowSize)),rate:48000)
+check(synthesizedDetected == [48,64], "Actual app synthesizer chord is detected end to end: \(synthesizedDetected.sorted())")
+if CommandLine.arguments.contains("--benchmark-chords") {
+ let fixture = pianoMix([(43,0.18,0),(67,0.08,0)])
+ let started = Date.timeIntervalSinceReferenceDate
+ for _ in 0..<20 { let heard = PianoChord.detect(fixture,rate:48000); if heard.isEmpty { _ = Pitch.detect(Array(fixture.suffix(4096)),rate:48000) } }
+ print("Song piano analysis average: \((Date.timeIntervalSinceReferenceDate-started)*1000/20) ms")
+}
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }
@@ -510,4 +594,4 @@ for path in CommandLine.arguments.dropFirst() where path.hasSuffix(".json") {
  catch { check(false, "Example import failed: \(error)") }
 }
 if failures > 0 { exit(1) }
-print("Passed pitch, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")
+print("Passed pitch, chord recognition, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")

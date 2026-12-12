@@ -305,6 +305,9 @@ struct SongPractice {
  private var stable = 0
  private var repeats = false
  private var lastAcceptedMidi: Int?
+ private var chordStable: [Int:Int] = [:]
+ private var blockedPitches: Set<Int> = []
+ private var absentFrames: [Int:Int] = [:]
  private(set) var range: Range<Int>
  private(set) var completedLoops = 0
  let notes: [SheetNote]
@@ -329,11 +332,13 @@ struct SongPractice {
   range = SongPassage.range(selection,count:notes.count); repeats = repeatPassage; completedLoops = 0
   position = range.lowerBound; wrongMidi = nil; candidate = nil; stable = 0
   waitingForRelease = false; lastAcceptedMidi = nil; acceptedPitches = []; status = range.isEmpty ? .finished : .playing
+  chordStable = [:]; blockedPitches = []; absentFrames = [:]
   skipInactive()
  }
  mutating func pause() {
   guard status == .playing else { return }
   status = .paused; stable = 0; candidate = nil; waitingForRelease = true
+  chordStable = [:]; blockedPitches.formUnion(remainingTones.map(\.midi))
  }
  mutating func resume() { if status == .paused { status = .playing } }
  // Returns true only when the expected note was accepted, never on a wrong
@@ -341,27 +346,55 @@ struct SongPractice {
  // matching note can follow directly without waiting for acoustic silence.
  @discardableResult mutating func hear(_ hz: Double?, quiet: Bool, tuning: [Int: Double], attack: Bool = false) -> Bool {
   guard status == .playing, let expected = current else { return false }
-  if quiet { waitingForRelease = false; stable = 0; candidate = nil; return false }
+  if quiet { waitingForRelease = false; stable = 0; candidate = nil; blockedPitches = []; absentFrames = [:]; chordStable = [:]; return false }
   guard let hz, hz.isFinite, hz > 0 else { stable = 0; candidate = nil; return false }
   func reference(_ midi: Int) -> Double { tuning[midi] ?? 440 * pow(2, Double(midi - 69) / 12) }
   let target = remainingTones.min { abs(log2(hz/reference($0.midi))) < abs(log2(hz/reference($1.midi))) }?.midi ?? expected.midi
   let correct = abs(1200 * log2(hz / reference(target))) < Recognition.cents
+  let heard = correct ? target : (21...108).min { abs(log2(hz / reference($0))) < abs(log2(hz / reference($1))) }!
+  observeRelease([heard])
   if waitingForRelease {
+   if blockedPitches.contains(target) && !attack { return false }
    let previous = lastAcceptedMidi ?? expected.midi
    if attack || (correct && previous != target) { waitingForRelease = false }
    else { return false }
   }
-  let heard = correct ? target : (21...108).min { abs(log2(hz / reference($0))) < abs(log2(hz / reference($1))) }!
   if candidate == heard && candidateMatches == correct { stable += 1 }
   else { candidate = heard; candidateMatches = correct; stable = 1 }
   guard stable >= Recognition.matchingFrames else { return false }
   if !correct { wrongMidi = heard; return false }
-  lastAcceptedMidi = target; acceptedPitches.insert(target)
+  return accept([target])
+ }
+ // Accumulate stable evidence independently for each requested key. This
+ // tolerates unequal volumes, rolled chords, and small hand timing offsets.
+ @discardableResult mutating func hearPitches(_ pitches: Set<Int>,quiet: Bool,attack: Bool = false) -> Bool {
+  guard status == .playing, current != nil else { return false }
+  if quiet { blockedPitches = []; absentFrames = [:]; chordStable = [:]; waitingForRelease = false; return false }
+  if attack { blockedPitches = []; absentFrames = [:]; chordStable = [:] }
+  observeRelease(pitches)
+  for midi in Set(chordStable.keys).union(pitches) {
+   chordStable[midi] = pitches.contains(midi) ? (chordStable[midi] ?? 0)+1 : 0
+  }
+  let requested = Set(remainingTones.map(\.midi))
+  let confirmed = requested.filter { !blockedPitches.contains($0) && chordStable[$0,default:0] >= Recognition.matchingFrames }
+  if !confirmed.isEmpty { return accept(confirmed) }
+  let expected = Set(current!.tones.filter { hands.includes($0.hand) }.map(\.midi))
+  if let wrong = pitches.subtracting(expected).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) { wrongMidi = wrong }
+  return false
+ }
+ private mutating func observeRelease(_ pitches: Set<Int>) {
+  for midi in Array(blockedPitches) {
+   absentFrames[midi] = pitches.contains(midi) ? 0 : (absentFrames[midi] ?? 0)+1
+   if absentFrames[midi,default:0] >= 2 { blockedPitches.remove(midi); absentFrames.removeValue(forKey:midi) }
+  }
+ }
+ private mutating func accept(_ pitches: Set<Int>) -> Bool {
+  lastAcceptedMidi = pitches.sorted().last; acceptedPitches.formUnion(pitches)
   wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
   guard remainingTones.isEmpty else { return true }
+  blockedPitches.formUnion(acceptedPitches); absentFrames = [:]; chordStable = [:]
   acceptedPitches = []; position += 1
   skipInactive()
-  wrongMidi = nil; candidate = nil; stable = 0; waitingForRelease = true
   if position == range.upperBound {
    completedLoops += 1
    if repeats { position = range.lowerBound; skipInactive(); if position < range.upperBound { status = .playing } }
@@ -647,5 +680,21 @@ extension SongNotation {
    }
   }
   return symbols
+ }
+}
+
+
+struct ChordKeyFeedback {
+ private(set) var pitches: Set<Int> = []
+ private(set) var correct: Set<Int> = []
+ private(set) var strikeSerial = 0
+ mutating func clear() { pitches = []; correct = [] }
+ mutating func observe(_ heard: Set<Int>,expected: Set<Int>,quiet: Bool,attack: Bool) {
+  if quiet { clear(); return }
+  if heard != pitches || attack { strikeSerial += 1 }
+  // Keep the accepted, still-held key green after the cursor advances.
+  let held = attack ? Set<Int>() : pitches.intersection(heard)
+  correct = correct.intersection(held).union(heard.intersection(expected))
+  pitches = heard
  }
 }

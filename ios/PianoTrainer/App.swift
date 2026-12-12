@@ -24,6 +24,7 @@ struct Key: Identifiable, Equatable {
 
 
 @MainActor final class Listener: ObservableObject {
+ @Published var pitches: Set<Int>?
  @Published var hz: Double?
  @Published var frame = 0
  @Published var quiet = true
@@ -43,7 +44,7 @@ struct Key: Identifiable, Equatable {
    Task { @MainActor in self?.stop(); self?.message = "Audio interrupted. Start listening to resume." }
   }
  }
- func start() async {
+ func start(songRecognition: Bool = false,tuning: [Int:Double] = [:]) async {
   guard !listening && !starting else { return }
   starting = true; let id = UUID(); token = id
   let allowed = await AVAudioApplication.requestRecordPermission()
@@ -61,6 +62,7 @@ struct Key: Identifiable, Equatable {
    guard format.sampleRate > 0 else { stop(); message = "No microphone input available."; return }
    let queue = analysis
    var window = PitchWindow()
+   var chordWindow = PitchWindow(size:PianoChord.windowSize)
    var onset = NoteAttack()
    var pendingAttack = false
    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
@@ -76,21 +78,25 @@ struct Key: Identifiable, Equatable {
     }
     queue.addOperation {
     pendingAttack = onset.update(rms: rms, duration: Double(samples.count)/rate) || pendingAttack
+    let chordSamples = songRecognition ? chordWindow.append(samples,rate:rate) : nil
     guard let samples = window.append(samples, rate: rate) else { return }
     guard queue.operationCount <= 1 else { return }
-    let value = Pitch.detect(samples, rate: rate)
-    let freshAttack = pendingAttack && value != nil
+    let pitches = chordSamples.map { PianoChord.detect($0,rate:rate,tuning:tuning) }
+    // Once the spectral path hears keys, a second monophonic search adds
+    // latency without helping a chord. Keep it as a fallback for weak input.
+    let value = pitches?.isEmpty == false ? nil : Pitch.detect(samples,rate:rate)
+    let freshAttack = pendingAttack && (value != nil || pitches?.isEmpty == false)
     if freshAttack || rms < Recognition.minimumRMS { pendingAttack = false }
-    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.quiet = rms < Recognition.minimumRMS; self.attack = freshAttack; self.frame += 1 }
+    Task { @MainActor in guard let self, self.token == id, self.listening else { return }; self.hz = value; self.pitches = pitches; self.quiet = rms < Recognition.minimumRMS; self.attack = freshAttack; self.frame += 1 }
     }
    }
-   try e.start(); listening = true; message = "Listening. Play one key, then release it."
+   try e.start(); listening = true; message = songRecognition ? "Listening for piano notes. You can play both hands together or roll the keys." : "Listening. Play one key, then release it."
   } catch { stop(); message = "Microphone could not start: \(error.localizedDescription)" }
  }
  func stop() {
   token = UUID(); starting = false
   engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
-  listening = false; hz = nil; inputDB = -80; receivedAudio = false; quiet = true; attack = false
+  listening = false; hz = nil; pitches = nil; inputDB = -80; receivedAudio = false; quiet = true; attack = false
   try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
  }
 }
@@ -158,7 +164,9 @@ struct ListenView: View {
      Text("Input: \(audio.inputName)").font(.caption2).foregroundStyle(.secondary)
     }
    }.padding().background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-   if let hz = audio.hz {
+   if let pitches = audio.pitches, !pitches.isEmpty {
+    Text("Heard " + pitches.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + ")).monospacedDigit()
+   } else if let hz = audio.hz {
     let midi = max(21,min(108,Int((69 + 12*log2(hz/440)).rounded())))
     Text("Heard \(Key(midi: midi).practiceName) · \(Int(hz)) Hz").monospacedDigit()
    } else { Text("Waiting for a clear note").foregroundStyle(.secondary) }
@@ -167,6 +175,7 @@ struct ListenView: View {
  private var inputStatus: String {
   if !audio.listening { return showsButton ? "Microphone is off. Tap Start listening." : "Microphone is off. Start or resume the song." }
   if !audio.receivedAudio { return "Waiting for microphone audio… If this persists, stop and start listening again." }
+  if audio.pitches?.isEmpty == false { return "Piano notes detected — the microphone is working." }
   if audio.hz != nil { return "Note detected — the microphone is working." }
   if audio.inputDB < Pitch.decibels(Recognition.minimumRMS) { return "Input is quiet. Move the iPhone closer to the piano." }
   return "Sound is reaching the microphone. Play one clear piano note and let it ring."
