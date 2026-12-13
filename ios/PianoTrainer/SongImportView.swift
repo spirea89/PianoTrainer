@@ -18,16 +18,16 @@ struct PhotoSongHelpView: View {
      Text("3. Return to Songs → Import song. Choose From Files or Paste JSON. The transcription opens directly in the editor; compare it with your sheet before Apply.")
      Button(copied ? "Prompt copied" : "Copy ChatGPT prompt",systemImage:"doc.on.doc") {
       UIPasteboard.general.string = SongFile.transcriptionPrompt; copied = true
-     }.buttonStyle(.borderedProminent)
+     }.buttonStyle(PianoPrimaryButton())
      Text("This route uses ChatGPT outside the app. PianoTrainer does not upload photos or contact an AI service. Automatic in-app camera recognition is not implemented.").font(.callout).foregroundStyle(.secondary)
      Text("For a two-handed piano song, include both complete staves. The prompt identifies the upper treble/right-hand and lower bass/left-hand parts and aligns them by beat. Simultaneous notes share a step; ties let one hand hold a key while the other plays new notes. Unclear readings should be marked for review.").font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Show transcription prompt") {
       Text(SongFile.transcriptionPrompt).font(.system(.caption,design:.monospaced)).textSelection(.enabled).padding(.top)
      }
     }.padding()
-   }.navigationTitle("Photo to song").navigationBarTitleDisplayMode(.inline)
+   }.pianoScreen().navigationTitle("Photo to song").navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
-  }
+  }.pianoScreen()
  }
 }
 struct PasteSongView: View {
@@ -47,7 +47,7 @@ struct PasteSongView: View {
      if let error { Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
      Text("Only the song data is read. Review notes and uncertain guesses appear in the editor.").font(.caption).foregroundStyle(.secondary)
     }.padding()
-   }.navigationTitle("Import JSON").navigationBarTitleDisplayMode(.inline)
+   }.pianoScreen().navigationTitle("Import JSON").navigationBarTitleDisplayMode(.inline)
     .toolbar {
      ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
      ToolbarItem(placement:.confirmationAction) {
@@ -57,6 +57,6 @@ struct PasteSongView: View {
       }.disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
      }
     }
-  }
+  }.pianoScreen()
  }
 }

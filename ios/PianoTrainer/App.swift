@@ -118,21 +118,37 @@ struct Key: Identifiable, Equatable {
 }
 struct RootView: View {
  @EnvironmentObject var audio: Listener
+ @Environment(\.accessibilityReduceMotion) private var reduceMotion
+ @AppStorage("piano.theme") private var themeRaw = PianoTheme.kids.rawValue
+ @State private var previewTheme: PianoTheme?
  @State private var tab = 0
+ private var theme: PianoTheme { previewTheme ?? PianoTheme(rawValue:themeRaw) ?? .kids }
+ private var themeSelection: Binding<PianoTheme> {
+  Binding(get:{theme},set:{ value in
+   if previewTheme != nil { previewTheme = value } else { themeRaw = value.rawValue }
+  })
+ }
  init() {
   #if DEBUG
-  _tab = State(initialValue: CommandLine.arguments.contains("--preview-songs") ? 1 : 0)
+  let args = CommandLine.arguments
+  _tab = State(initialValue:args.contains("--preview-appearance") ? 3 : (args.contains("--preview-calibration") ? 2 : (args.contains("--preview-songs") ? 1 : 0)))
+  _previewTheme = State(initialValue:args.contains("--theme-classic") ? .classic : (args.contains("--theme-kids") ? .kids : nil))
   #endif
  }
  var body: some View {
-  TabView(selection: $tab) {
-   GameView().tabItem { Label("Games", systemImage: "music.note") }.tag(0)
-   SongsView().tabItem { Label("Songs", systemImage: "music.note.list") }.tag(1)
-   CalibrationView().tabItem { Label("Calibration", systemImage: "pianokeys") }.tag(2)
-  }.tint(.indigo).onChange(of: tab) { _, _ in audio.stop() }
+  TabView(selection:$tab) {
+   GameView().tabItem { Label("Games",systemImage:"music.note") }.tag(0)
+   SongsView().tabItem { Label("Songs",systemImage:"music.note.list") }.tag(1)
+   CalibrationView().tabItem { Label("Calibration",systemImage:"pianokeys") }.tag(2)
+   AppearanceView(selection:themeSelection).tabItem { Label("Style",systemImage:"paintpalette") }.tag(3)
+  }.environment(\.pianoTheme,theme).tint(theme.accent)
+   .toolbarBackground(theme.surface,for:.tabBar).toolbarBackground(.visible,for:.tabBar)
+   .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:theme)
+   .onChange(of:tab) { _, _ in audio.stop() }
  }
 }
 struct ListenView: View {
+ @Environment(\.pianoTheme) private var theme
  var showsButton = true
  @EnvironmentObject var audio: Listener
  var body: some View {
@@ -141,7 +157,7 @@ struct ListenView: View {
    if showsButton {
    Button(audio.listening ? "Stop listening" : "Start listening") {
     if audio.listening { audio.stop() } else { Task { await audio.start() } }
-   }.buttonStyle(.borderedProminent).controlSize(.large)
+   }.buttonStyle(PianoPrimaryButton()).controlSize(.large)
    }
    VStack(alignment: .leading, spacing: 8) {
     HStack {
@@ -163,7 +179,7 @@ struct ListenView: View {
     if audio.listening && !audio.inputName.isEmpty {
      Text("Input: \(audio.inputName)").font(.caption2).foregroundStyle(.secondary)
     }
-   }.padding().background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+   }.padding().background(theme.wash.opacity(0.6),in:RoundedRectangle(cornerRadius:theme == .kids ? 18 : 10))
    if let pitches = audio.pitches, !pitches.isEmpty {
     Text("Heard " + pitches.sorted().map { Key(midi:$0).practiceName }.joined(separator:" + ")).monospacedDigit()
    } else if let hz = audio.hz {
@@ -182,28 +198,42 @@ struct ListenView: View {
  }
 }
 struct Keyboard: View {
+ @Environment(\.pianoTheme) private var theme
  let keys: [Key]
  let target: Int
+ private var white: [Key] { keys.filter { !$0.black } }
+ private var black: [Key] { keys.filter(\.black) }
+ private var lead: Double { keys.first?.black == true ? 16 : 0 }
+ private var tail: Double { keys.last?.black == true ? 16 : 0 }
  var body: some View {
   ScrollViewReader { proxy in
    ScrollView(.horizontal) {
-    HStack(alignment: .top, spacing: 3) {
-     ForEach(keys) { key in
-      VStack { Spacer(); Text(key.practiceName).font(.caption2.bold()) }
-       .frame(width: 38, height: key.black ? 90 : 140)
-       .background(key.midi == target ? Color.orange : (key.black ? .black : .white))
-       .foregroundStyle(key.black && key.midi != target ? .white : .black)
-       .clipShape(RoundedRectangle(cornerRadius: 5))
-       .overlay(RoundedRectangle(cornerRadius: 5).stroke(.gray.opacity(0.5)))
-       .id(key.midi).accessibilityLabel("\(key.practiceName)\(key.midi == target ? ", press this key" : "")")
+    ZStack(alignment:.topLeading) {
+     HStack(spacing:0) { ForEach(white) { key in keyView(key,width:42,height:140).id(key.midi) } }.offset(x:lead)
+     ForEach(black) { key in
+      keyView(key,width:26,height:90)
+       .position(x:lead+Double(white.filter { $0.midi < key.midi }.count)*42,y:45).id(key.midi)
      }
-    }.padding(4)
-   }.onAppear { proxy.scrollTo(target, anchor: .center) }
-    .onChange(of: target) { _, value in withAnimation { proxy.scrollTo(value, anchor: .center) } }
+    }.frame(width:lead+Double(white.count)*42+tail,height:144,alignment:.topLeading).padding(.vertical,4)
+   }.onAppear { proxy.scrollTo(target,anchor:.center) }
+    .onChange(of:target) { _, value in withAnimation { proxy.scrollTo(value,anchor:.center) } }
   }
+ }
+ private func keyView(_ key: Key,width: Double,height: Double) -> some View {
+  let selected = key.midi == target
+  return VStack(spacing:3) {
+   Spacer(minLength:0)
+   Text(key.solfege).font(.system(size:key.black ? 9 : 11,weight:.semibold,design:theme.bodyDesign))
+   Text("\(key.midi/12-1)").font(.system(size:9,design:theme.bodyDesign))
+  }.padding(.bottom,8).frame(width:width,height:height)
+   .background(selected ? theme.highlight : (key.black ? .black : .white),in:RoundedRectangle(cornerRadius:5))
+   .foregroundStyle(key.black && !selected ? .white : .black)
+   .overlay(RoundedRectangle(cornerRadius:5).stroke(selected ? theme.accent : .gray.opacity(0.5),lineWidth:selected ? 2 : 1))
+   .accessibilityLabel("\(key.practiceName)\(selected ? ", press this key" : "")")
  }
 }
 struct CalibrationView: View {
+ @Environment(\.pianoTheme) private var theme
  @EnvironmentObject var session: Session
  @EnvironmentObject var audio: Listener
  @State private var octaves = 3
@@ -218,9 +248,10 @@ struct CalibrationView: View {
   NavigationStack {
    ScrollView {
     VStack(alignment: .leading, spacing: 22) {
-     Text("Meet your piano").font(.largeTitle.bold())
-     Text("Follow the highlighted keys. Calibration is kept only for this session.").foregroundStyle(.secondary)
+     PianoPageHeading(eyebrow:theme == .kids ? "MEET YOUR PIANO" : "PIANO SETUP",title:theme == .kids ? "Hello, piano!" : "Know your instrument",subtitle:"Match the app to your piano, one key at a time.")
      if !active {
+      VStack(alignment:.leading,spacing:16) {
+       Text("Choose your keyboard").font(.headline)
       Stepper("Octaves: \(octaves)", value: $octaves, in: 1...7)
        .onChange(of: octaves) { _, n in session.high = min(108,session.low+n*12); session.clear() }
       Picker("Lowest key", selection: $session.low) {
@@ -231,8 +262,10 @@ struct CalibrationView: View {
       }.onChange(of: session.high) { _, _ in session.clear() }
       Button("Full 88-key piano (la 0–do 8)") { session.low = 21; session.high = 108; session.clear() }
       Text("Confirm the end keys: octave count alone does not determine your piano’s range.").font(.caption)
-      Button("Begin calibration") { session.clear(); index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(.borderedProminent)
+      Button("Begin calibration") { session.clear(); index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(PianoPrimaryButton())
+      }.pianoCard()
      } else {
+      VStack(alignment:.leading,spacing:16) {
       ProgressView(value: Double(index), total: Double(session.keys.count))
       Text("Key \(index+1) of \(session.keys.count) · Press \(target.practiceName)").font(.title2.bold())
       Keyboard(keys: session.keys, target: target.midi)
@@ -243,12 +276,13 @@ struct CalibrationView: View {
        Button("Finish") { active = false; audio.stop() }
       }
       ListenView()
+      }.pianoCard()
      }
-     Text(feedback).foregroundStyle(.indigo)
-     Text("\(session.tuning.count) of \(session.keys.count) keys calibrated. Other keys use standard tuning.").font(.callout)
+     PianoStatus(text:feedback,symbol:"pianokeys")
+     Text("Calibration is kept for this session. \(session.tuning.count) of \(session.keys.count) keys calibrated. Other keys use standard tuning.").font(.callout)
      Button("Clear session data", role: .destructive) { active = false; audio.stop(); session.clear(); feedback = "Session cleared." }
     }.padding()
-   }.navigationTitle("Calibration").navigationBarTitleDisplayMode(.inline)
+   }.pianoScreen().navigationTitle("Calibration").navigationBarTitleDisplayMode(.inline)
   }.onChange(of: audio.frame) { _, _ in
    let hz = audio.hz
    guard active && visible else { return }
@@ -265,7 +299,12 @@ struct CalibrationView: View {
     guard values.allSatisfy({ abs(1200*log2($0/mean)) < 35 }) else { return }
     session.tuning[target.midi] = mean; advance()
    }
-  }.onAppear { visible = true }
+  }.onAppear {
+   visible = true
+   #if DEBUG
+   if CommandLine.arguments.contains("--preview-calibration-active") { index = min(12,session.keys.count-1); active = true; feedback = "Press the highlighted key." }
+   #endif
+  }
   .onDisappear { visible = false; audio.stop(); readings = []; release = true }
  }
  func advance() {
@@ -275,6 +314,7 @@ struct CalibrationView: View {
  }
 }
 struct GameView: View {
+ @Environment(\.pianoTheme) private var theme
  @EnvironmentObject var session: Session
  @EnvironmentObject var audio: Listener
  @State private var target = Key(midi: 60)
@@ -287,16 +327,29 @@ struct GameView: View {
   NavigationStack {
    ScrollView {
     VStack(spacing: 24) {
-     Text("Find the Note").font(.largeTitle.bold())
-     Text("Round stars: \(session.stars)").font(.title3)
-     Staff(key: target).frame(height: 220)
-     Text("\(target.solfege) · \(target.name)").font(.largeTitle.bold())
-     Text(feedback).foregroundStyle(.indigo)
-     ListenView().disabled(!session.keys.contains { !$0.black && (60...79).contains($0.midi) })
-     Button("Next note") { next() }.buttonStyle(.bordered)
+     PianoPageHeading(eyebrow:theme == .kids ? "MUSIC PLAYTIME" : "NOTE STUDY",title:theme == .kids ? "Find the note!" : "Learn the keys",subtitle:theme == .kids ? "Match a note. Collect a star." : "Build confidence at the keyboard.")
+     HStack(spacing:12) {
+      Button(audio.listening ? "Stop listening" : "Start listening",systemImage:audio.listening ? "mic.slash" : "mic.fill") {
+       if audio.listening { audio.stop() } else { Task { await audio.start() } }
+      }.buttonStyle(PianoPrimaryButton()).disabled(!session.keys.contains { !$0.black && (60...79).contains($0.midi) })
+      Spacer(minLength:0)
+      Button("Next note",systemImage:"arrow.right") { next() }.buttonStyle(.bordered).controlSize(.large)
+     }
+     VStack(spacing:16) {
+      HStack {
+       Text("NEXT NOTE").font(.caption.bold()).tracking(1.5).foregroundStyle(.secondary)
+       Spacer()
+       Label("\(session.stars) \(theme == .kids ? (session.stars == 1 ? "star" : "stars") : "correct")",systemImage:theme == .kids ? "star.fill" : "checkmark.circle.fill")
+        .font(.caption.bold()).foregroundStyle(theme.accent).padding(.horizontal,12).padding(.vertical,8).background(theme.wash,in:Capsule())
+      }
+      Staff(key:target).frame(height:220)
+      Text("\(target.solfege) · \(target.name)").font(theme.title).foregroundStyle(theme.accent)
+     }.pianoCard()
+     PianoStatus(text:feedback,symbol:theme == .kids ? "sparkles" : "music.note")
+     ListenView(showsButton:false).pianoCard()
      Text("Play the next displayed note when you see it. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
     }.padding()
-   }.navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
+   }.pianoScreen().navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
   }.onAppear { visible = true; waitingForAttack = false; next() }
    .onChange(of: audio.frame) { _, _ in
    guard visible else { return }
@@ -310,7 +363,7 @@ struct GameView: View {
     }
     if matches {
      stable += 1
-     if stable >= Recognition.matchingFrames { acceptedMidi = target.midi; session.stars += 1; next(); waitingForAttack = true; feedback = "Great job! Play the next note. ⭐" }
+     if stable >= Recognition.matchingFrames { acceptedMidi = target.midi; session.stars += 1; next(); waitingForAttack = true; feedback = theme == .kids ? "Great job! Play the next note. ⭐" : "Correct. Play the next note." }
     } else { stable = 0; feedback = "Try again — play \(target.practiceName)." }
    }.onDisappear { visible = false; audio.stop(); stable = 0 }
  }
@@ -322,10 +375,11 @@ struct GameView: View {
  }
 }
 struct Staff: View {
+ @Environment(\.pianoTheme) private var theme
  let key: Key
  var body: some View {
   Canvas { context, size in
-   let bottom = size.height*0.72, spacing = 22.0, x = size.width*0.58
+   let bottom = size.height*0.72, spacing = 20.0, x = size.width*0.58
    let steps = [0,0,1,1,2,3,3,4,4,5,5,6]
    let position = (key.midi/12-1)*7 + steps[key.midi%12] - 30
    let y = bottom-Double(position)*spacing/2
@@ -335,9 +389,9 @@ struct Staff: View {
    if y < bottom-4*spacing { for yy in stride(from: bottom-5*spacing, through: y-1, by: -spacing) { lines.move(to: CGPoint(x:x-22,y:yy)); lines.addLine(to: CGPoint(x:x+22,y:yy)) } }
    context.stroke(lines, with: .color(.secondary), lineWidth: 1.5)
    context.draw(Text("𝄞").font(.system(size:78)), at: CGPoint(x:35,y:bottom-39))
-   context.fill(Path(ellipseIn: CGRect(x:x-15,y:y-10,width:30,height:20)), with: .color(.indigo))
+   context.fill(Path(ellipseIn: CGRect(x:x-15,y:y-10,width:30,height:20)), with: .color(theme.accent))
    var stem = Path(); stem.move(to: CGPoint(x:x+14,y:y)); stem.addLine(to: CGPoint(x:x+14,y:y-60))
-   context.stroke(stem, with: .color(.indigo), lineWidth: 2)
+   context.stroke(stem, with: .color(theme.accent), lineWidth: 2)
   }.accessibilityLabel("Treble staff showing \(key.name)")
  }
 }

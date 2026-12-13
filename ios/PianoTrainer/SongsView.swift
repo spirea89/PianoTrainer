@@ -88,6 +88,7 @@ import UniformTypeIdentifiers
 }
 
 struct SongsView: View {
+ @Environment(\.pianoTheme) private var theme
  @EnvironmentObject var session: Session
  @EnvironmentObject var audio: Listener
  @Environment(\.scenePhase) private var scenePhase
@@ -155,8 +156,7 @@ struct SongsView: View {
        ForEach(library.indices,id: \.self) { Text(library[$0].title).tag($0) }
       }.pickerStyle(.menu)
      }
-     Text(song.title).font(.title2.bold())
-     Text("\(song.keySignature.rawValue) · \(song.beatsPerBar)/4 · Local song library").font(.caption).foregroundStyle(.secondary)
+     PianoPageHeading(eyebrow:theme == .kids ? "YOUR SONGBOOK" : "THE SONGBOOK",title:song.title,subtitle:"\(song.keySignature.rawValue) · \(song.beatsPerBar)/4 · Saved on this iPhone",compact:true)
      SongHandLegend()
      Picker("Hands to practice and hear",selection:$hands) {
       ForEach(SongHands.allCases,id: \.self) { Text($0.rawValue).tag($0) }
@@ -171,7 +171,7 @@ struct SongsView: View {
      }.buttonStyle(.bordered)
      if importing { ProgressView("Reading song file…") }
      if lesson.phase == .demonstration {
-      Label("App’s turn — listen",systemImage:"speaker.wave.2.fill").font(.headline).foregroundStyle(.indigo)
+      Label("App’s turn — listen",systemImage:"speaker.wave.2.fill").font(.headline).foregroundStyle(theme.accent)
      } else if lesson.phase == .yourTurn {
       Label("Your turn — play",systemImage:"mic.fill").font(.headline).foregroundStyle(.green)
      } else if lesson.phase == .waitingForInput {
@@ -196,7 +196,7 @@ struct SongsView: View {
      }
      if marking {
       Text(firstMark == nil ? "Tap where your passage starts. Only the start line will appear." : "Start is set. Tap the last note to place the End line.")
-       .font(.callout).foregroundStyle(.indigo)
+       .font(.callout).foregroundStyle(theme.accent)
      }
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
      ContinuousSongStaff(song:song,hands:hands,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
@@ -228,7 +228,7 @@ struct SongsView: View {
       } else {
        Button(lesson.phase == .paused ? "Resume" : "Practice",systemImage:"mic.fill") {
         if lesson.phase == .paused { resume() } else { start() }
-       }.buttonStyle(.borderedProminent).disabled(marking || requestingAudio)
+       }.buttonStyle(PianoPrimaryButton()).disabled(marking || requestingAudio)
       }
       if lesson.phase != .idle {
        Button("Restart",systemImage:"arrow.counterclockwise") { start() }.labelStyle(.iconOnly).disabled(marking)
@@ -249,7 +249,7 @@ struct SongsView: View {
      } else if player.isPreparing {
       ProgressView("Preparing melody…")
      } else if player.isPlaying {
-      Label(lesson.phase == .demonstration ? "App’s turn — listen. Your turn starts automatically." : "Listen to the melody, then tap Practice for your turn.",systemImage:"speaker.wave.2.fill").foregroundStyle(.indigo)
+      Label(lesson.phase == .demonstration ? "App’s turn — listen. Your turn starts automatically." : "Listen to the melody, then tap Practice for your turn.",systemImage:"speaker.wave.2.fill").foregroundStyle(theme.accent)
      } else if lesson.phase == .waitingForInput {
       ProgressView("Your turn — starting microphone…")
      } else if lesson.phase == .paused {
@@ -258,7 +258,7 @@ struct SongsView: View {
       Label("\(selection == nil ? "Song" : "Passage") complete! Well played!",systemImage:"star.fill").foregroundStyle(.green).font(.headline)
      } else if practice.current != nil {
       HStack(alignment:.top) {
-       Label("Play " + practice.remainingTones.map { "\($0.hand.short): \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" + "),systemImage:"music.note").foregroundStyle(.indigo)
+       Label("Play " + practice.remainingTones.map { "\($0.hand.short): \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" + "),systemImage:"music.note").foregroundStyle(theme.accent)
        Spacer()
        if let wrong = practice.wrongMidi {
         Label("Heard \(Key(midi:wrong).practiceName(in:song.keySignature))",systemImage:"xmark.circle.fill").foregroundStyle(.red)
@@ -273,7 +273,7 @@ struct SongsView: View {
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play both hands together, or roll the keys with a small delay. Practice gathers each required note before advancing. Quieter notes may need another strike; ambiguous octaves can be played separately. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
-   }.navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
+   }.pianoScreen().navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
     .toolbar {
      ToolbarItem(placement:.topBarLeading) {
       if library.count > 1 { Button("Delete song",systemImage:"trash",role:.destructive) { confirmingDelete = true } }
@@ -758,6 +758,7 @@ struct SongScoreLayout {
 }
 
 private struct ContinuousSongStaff: View {
+ @Environment(\.pianoTheme) private var theme
  let song: PracticeSong
  let hands: SongHands
  let position: Int
@@ -810,7 +811,7 @@ private struct ContinuousSongStaff: View {
          context.fill(Path(roundedRect: CGRect(x:x-24,y:8,width:48,height:height-16), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
         }
         context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:height-36))
-        context.draw(Text(note.tones.map { "\($0.hand.short) \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" · ")).font(.system(size: 11)).foregroundColor(active ? .indigo : .secondary), at: CGPoint(x:x,y:height-17))
+        context.draw(Text(note.tones.map { "\($0.hand.short) \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" · ")).font(.system(size: 11)).foregroundColor(active ? theme.accent : .secondary), at: CGPoint(x:x,y:height-17))
         if ends.contains(note.id) {
          layout.drawBar(context,x:x+72)
         }
@@ -859,7 +860,8 @@ private struct ContinuousSongStaff: View {
      }
     }
    }
-  }.frame(height: height).background(.indigo.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+  }.frame(height:height).background(theme.paper,in:RoundedRectangle(cornerRadius:theme.radius))
+   .overlay(RoundedRectangle(cornerRadius:theme.radius).stroke(theme.border,lineWidth:1).allowsHitTesting(false))
  }
  private func cutHandle(_ title: String,boundary: Int,isStart: Bool) -> some View {
   VStack(spacing:3) {
@@ -890,6 +892,7 @@ private struct ContinuousSongStaff: View {
 }
 
 private struct SongPianoKeyboard: View {
+ @Environment(\.pianoTheme) private var theme
  let layout: SongKeyboardLayout
  let pressed: Set<Int>
  let strike: Int?
@@ -897,7 +900,7 @@ private struct SongPianoKeyboard: View {
  let correct: Bool?
  let keySignature: SongKey
  var correctMIDIs: Set<Int>? = nil
- private var keyColor: Color { correct.map { $0 ? .green : .red } ?? .indigo }
+ private var keyColor: Color { correct.map { $0 ? .green : .red } ?? theme.accent }
  @State private var pulse = false
  private let whiteHeight = 120.0
  private let blackHeight = 76.0

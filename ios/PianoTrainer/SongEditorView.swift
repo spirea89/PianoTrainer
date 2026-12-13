@@ -5,6 +5,7 @@ private struct SongEditSnapshot {
  let selectedID: Int?
 }
 struct SongEditorView: View {
+ @Environment(\.pianoTheme) private var theme
  @Environment(\.dismiss) private var dismiss
  @Environment(\.scenePhase) private var scenePhase
  @State private var draft: SongDraft
@@ -29,7 +30,7 @@ struct SongEditorView: View {
    ScrollView {
     VStack(alignment:.leading,spacing:18) {
      TextField("Song title",text:Binding(get:{draft.title},set:{ value in change { $0.title = value } }))
-      .font(.title2.bold()).textFieldStyle(.roundedBorder)
+      .font(.system(.title2,design:theme == .kids ? .rounded : .serif).weight(theme == .kids ? .bold : .regular)).textFieldStyle(.roundedBorder)
      HStack {
       Picker("Key",selection:Binding(get:{draft.keySignature},set:{ value in change { $0.keySignature = value } })) {
        ForEach(SongKey.allCases,id: \.self) { Text($0.rawValue).tag($0) }
@@ -137,7 +138,7 @@ struct SongEditorView: View {
        Button("Delete selected note",systemImage:"trash",role:.destructive) {
         change { value in selectedID = value.delete(note.id) }
        }.buttonStyle(.bordered)
-      }.padding().background(.indigo.opacity(0.05),in:RoundedRectangle(cornerRadius:14))
+      }.pianoCard()
      } else {
       Button("Add first note",systemImage:"plus") { insert(before:false) }.buttonStyle(.borderedProminent)
      }
@@ -153,7 +154,7 @@ struct SongEditorView: View {
      Text("Apply saves this song locally on your iPhone. Unapplied changes are discarded when the editor closes or the app goes to the background.").font(.caption).foregroundStyle(.secondary)
      if let error = audition.error { Text(error).font(.callout).foregroundStyle(.red) }
     }.padding().padding(.bottom,24)
-   }.scrollDismissesKeyboard(.interactively)
+   }.scrollDismissesKeyboard(.interactively).pianoScreen()
     .navigationTitle("Song editor").navigationBarTitleDisplayMode(.inline)
     .toolbar {
      ToolbarItem(placement:.cancellationAction) { Button("Cancel") { stopPreview(); dismiss() } }
@@ -213,6 +214,7 @@ struct SongEditorView: View {
 }
 
 private struct SongEditStaff: View {
+ @Environment(\.pianoTheme) private var theme
  let draft: SongDraft
  let selectedID: Int?
  let onSelect: (Int) -> Void
@@ -259,7 +261,8 @@ private struct SongEditStaff: View {
       }
      }.frame(width:header+90+Double(draft.notes.count)*slot,height:layout.height)
     }.onChange(of:selectedID) { _, value in if let value { withAnimation { reader.scrollTo(value,anchor:.center) } } }
-   }.frame(height:layout.height).background(.indigo.opacity(0.035),in:RoundedRectangle(cornerRadius:14))
+   }.frame(height:layout.height).background(theme.paper,in:RoundedRectangle(cornerRadius:theme.radius))
+    .overlay(RoundedRectangle(cornerRadius:theme.radius).stroke(theme.border,lineWidth:1).allowsHitTesting(false))
   }
  }
 }
