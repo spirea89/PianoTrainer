@@ -615,58 +615,54 @@ check(singleChordLoop.completedLoops == 2, "Fresh strike completes another singl
 practiceOnlyLesson.start(mode:.listenAndPlay)
 check(practiceOnlyLesson.phase == .demonstration && practiceOnlyLesson.completedRounds == 0, "Switching back to Listen & play restores demonstration-first behavior")
 
-var errorLesson = SongLesson(); errorLesson.start(mode:.restartOnError)
-check(errorLesson.phase == .waitingForInput && !errorLesson.demonstrationFinished(), "Restart-on-error mode starts listening without a demonstration")
-errorLesson.microphoneStarted()
-check(!errorLesson.partCompleted() && errorLesson.phase == .yourTurn && errorLesson.completedRounds == 1, "A correct run in error mode loops without playback")
-var errorPractice = SongPractice(notes:loopNotes)
-errorPractice.start(selection:1...2,repeatPassage:true,restartOnMistake:true)
-for _ in 0..<Recognition.matchingFrames { errorPractice.hear(440*pow(2,Double(62-69)/12),quiet:false,tuning:[:]) }
-check(errorPractice.position == 2, "Error-mode practice advances normally on a correct note")
-errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:])
-check(errorPractice.position == 2 && errorPractice.mistakes == 0, "One unstable wrong observation does not rewind")
-errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:])
-check(errorPractice.position == 1 && errorPractice.mistakes == 1 && errorPractice.wrongMidi == 65 && errorPractice.completedLoops == 0, "A confirmed wrong note rewinds to the selection, preserving successful-round count")
-for _ in 0..<10 { errorPractice.hear(440*pow(2,Double(65-69)/12),quiet:false,tuning:[:]) }
-check(errorPractice.mistakes == 1 && errorPractice.position == 1, "A held wrong note triggers one restart rather than repeated rewinds")
-errorPractice.hear(nil,quiet:true,tuning:[:])
-for midi in [62,64] { for _ in 0..<Recognition.matchingFrames { errorPractice.hear(440*pow(2,Double(midi-69)/12),quiet:false,tuning:[:]) } }
-check(errorPractice.position == 1 && errorPractice.completedLoops == 1 && errorPractice.mistakes == 1, "A corrected selected passage loops successfully after an error")
-var fullError = SongPractice(notes:loopNotes)
-fullError.start(repeatPassage:true,restartOnMistake:true)
-for midi in [60,62] { for _ in 0..<Recognition.matchingFrames { fullError.hearPitches([midi],quiet:false) } }
-for _ in 0..<Recognition.matchingFrames { fullError.hearPitches([60],quiet:false) }
-check(fullError.position == 0 && fullError.mistakes == 1, "Without a selection, an error restarts the full song")
-for _ in 0..<8 { fullError.hearPitches([60],quiet:false) }
-check(fullError.position == 0 && fullError.mistakes == 1, "Wrong note equal to the first target cannot answer that target just by being held")
-fullError.hearPitches([60],quiet:false,attack:true); fullError.hearPitches([60],quiet:false)
-check(fullError.position == 1, "A fresh correct strike can begin the restarted passage")
-var extraChord = SongPractice(notes:twoHands.playback)
-extraChord.start(selection:0...0,repeatPassage:true,restartOnMistake:true)
-for _ in 0..<2 { extraChord.hearPitches([48,64,65],quiet:false) }
-check(extraChord.mistakes == 1 && extraChord.completedLoops == 0 && extraChord.acceptedPitches.isEmpty, "An extra wrong key wins over correct chord completion in error mode")
-for _ in 0..<8 { extraChord.hearPitches([48,64,65],quiet:false) }
-check(extraChord.mistakes == 1 && extraChord.completedLoops == 0, "Held error chord does not retrigger or accidentally complete a round")
-extraChord.hearPitches([],quiet:true)
-for _ in 0..<2 { extraChord.hearPitches([48,64],quiet:false) }
-check(extraChord.completedLoops == 1, "Correct chord after release completes a clean round")
-var partialError = SongPractice(notes:twoHands.playback)
-partialError.start(selection:0...0,repeatPassage:true,restartOnMistake:true)
-for _ in 0..<2 { partialError.hearPitches([48],quiet:false) }
-for _ in 0..<2 { partialError.hearPitches([48,65],quiet:false) }
-check(partialError.acceptedPitches.isEmpty && partialError.mistakes == 1, "Rewind discards partially answered chord keys")
-var decayError = SongPractice(notes:loopNotes)
-decayError.start(repeatPassage:true,restartOnMistake:true)
-for _ in 0..<2 { decayError.hearPitches([60],quiet:false) }
-for _ in 0..<4 { decayError.hearPitches([60],quiet:false) }
-check(decayError.position == 1 && decayError.mistakes == 0 && decayError.wrongMidi == nil, "Previously accepted ringing notes do not cause false error rewinds")
-decayError.pause(); decayError.hearPitches([65],quiet:false); decayError.resume()
-check(decayError.mistakes == 0 && decayError.position == 1, "Paused error mode ignores microphone frames and preserves position")
-var ordinaryError = SongPractice(notes:loopNotes)
-ordinaryError.start(selection:1...2,repeatPassage:true)
-for _ in 0..<2 { ordinaryError.hearPitches([62],quiet:false) }
-for _ in 0..<2 { ordinaryError.hearPitches([65],quiet:false) }
-check(ordinaryError.position == 2 && ordinaryError.mistakes == 0 && ordinaryError.wrongMidi == 65, "Ordinary practice-only mode still waits on errors instead of rewinding")
+check(SongPracticeMode.allCases == [.listenAndPlay,.practiceOnly], "Only the two useful practice modes remain")
+var review = SongPractice(notes:loopNotes)
+review.start(selection:1...2,advanceOnAttempt:true)
+review.hear(nil,quiet:true,tuning:[:]); review.hear(nil,quiet:false,tuning:[:])
+check(review.position == 1 && review.results.isEmpty, "Silence and unrecognized sound are not attempts")
+let wrongF = 440*pow(2,Double(65-69)/12)
+review.hear(wrongF,quiet:false,tuning:[:])
+check(review.position == 1 && review.results.isEmpty, "Review waits for stable recognition, not a single noisy observation")
+review.hear(wrongF,quiet:false,tuning:[:])
+check(review.position == 2 && review.results[1]?[62] == SongPitchAttempt(expected:62,heard:65) && review.stepGrades[1] == false, "Wrong attempt is recorded red at its original position and advances")
+for _ in 0..<8 { review.hear(wrongF,quiet:false,tuning:[:]) }
+check(review.position == 2 && review.answeredCount == 1, "Held wrong note cannot run through the next notes")
+for _ in 0..<2 { review.hear(440*pow(2,Double(64-69)/12),quiet:false,tuning:[:]) }
+check(review.status == .finished && review.correctCount == 1 && review.expectedCount == 2 && !review.allGreen, "Mixed round finishes after the selected end without waiting for correction")
+check(review.results[1]?[62]?.heard == 65 && review.stepGrades[2] == true, "Earlier red and later green attempts remain in the finished round")
+var reviewLesson = SongLesson(); reviewLesson.start(); reviewLesson.demonstrationFinished(); reviewLesson.microphoneStarted()
+check(reviewLesson.partCompleted() && reviewLesson.phase == .demonstration && reviewLesson.completedRounds == 1 && !review.results.isEmpty, "An imperfect round returns to the demo while its review remains available")
+review.start(selection:1...2,advanceOnAttempt:true)
+check(review.results.isEmpty && review.answeredCount == 0, "The next student turn starts with a fresh review")
+for midi in [62,64] { for _ in 0..<2 { review.hearPitches([midi],quiet:false) } }
+check(review.status == .finished && review.allGreen && review.correctCount == 2, "A clean repeat yields all green notes")
+var chordReview = SongPractice(notes:twoHands.playback)
+chordReview.start(selection:0...0,advanceOnAttempt:true)
+for _ in 0..<2 { chordReview.hearPitches([48,65],quiet:false) }
+check(chordReview.status == .finished && chordReview.correctCount == 1 && chordReview.expectedCount == 2 && chordReview.stepGrades[0] == false, "Correct left and wrong right complete one chord with separate green/red results")
+check(chordReview.results[0]?[48]?.correct == true && chordReview.results[0]?[64]?.heard == 65, "Wrong chord pitch is assigned to the remaining expected hand")
+var rolledReview = SongPractice(notes:twoHands.playback)
+rolledReview.start(selection:0...0,advanceOnAttempt:true)
+for _ in 0..<2 { rolledReview.hearPitches([63],quiet:false) }
+check(rolledReview.position == 0 && rolledReview.answeredCount == 1 && rolledReview.stepGrades.isEmpty, "A wrong rolled hand is recorded without requiring a correction")
+for _ in 0..<2 { rolledReview.hearPitches([48],quiet:false) }
+check(rolledReview.status == .finished && rolledReview.results[0]?[64]?.heard == 63, "The other hand completes the rolled chord without erasing its mistake")
+var allWrongReview = SongPractice(notes:loopNotes)
+allWrongReview.start(advanceOnAttempt:true)
+for midi in [61,63,66,67] { for _ in 0..<2 { allWrongReview.hearPitches([midi],quiet:false) } }
+check(allWrongReview.status == .finished && allWrongReview.correctCount == 0 && allWrongReview.answeredCount == 4, "A whole incorrect performance can still finish for review")
+var heldReview = SongPractice(notes:[target,repeated])
+heldReview.start(advanceOnAttempt:true)
+for _ in 0..<8 { heldReview.hearPitches([61],quiet:false) }
+check(heldReview.position == 1 && heldReview.answeredCount == 1, "One held wrong pitch is one attempt, even across repeated targets")
+heldReview.hearPitches([],quiet:true)
+for _ in 0..<2 { heldReview.hearPitches([61],quiet:false) }
+check(heldReview.status == .finished && heldReview.answeredCount == 2, "A released and replayed wrong pitch can answer the next target")
+check(SongAttemptReview.grade(chordReview.results,steps:0...0,midi:48) == true && SongAttemptReview.grade(chordReview.results,steps:0...0,midi:64) == false && SongAttemptReview.grade(chordReview.results,steps:0...0,midi:72) == nil, "Notation distinguishes green, red, and unattempted pitches")
+var pausedReview = SongPractice(notes:loopNotes); pausedReview.start(advanceOnAttempt:true)
+pausedReview.hear(wrongF,quiet:false,tuning:[:]); pausedReview.pause(); pausedReview.resume()
+for _ in 0..<3 { pausedReview.hear(wrongF,quiet:false,tuning:[:]) }
+check(pausedReview.answeredCount == 0, "Resuming does not accept a wrong key held through Pause")
 
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))

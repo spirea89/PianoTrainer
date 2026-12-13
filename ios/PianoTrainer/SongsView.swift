@@ -131,7 +131,7 @@ struct SongsView: View {
  @State private var showMicrophone = false
  private var range: Range<Int> { SongPassage.range(selection,count:song.playback.count) }
  private var hearing: Bool { player.isPlaying || player.isPreparing }
- private var cursor: Int { player.position ?? practice.position }
+ private var cursor: Int { player.position ?? (lesson.phase == .demonstration ? range.lowerBound : practice.position) }
  private var keyboardKeys: Set<Int> {
   #if DEBUG
   if CommandLine.arguments.contains("--preview-song-keyboard") { return [66] }
@@ -199,7 +199,7 @@ struct SongsView: View {
        .font(.callout).foregroundStyle(theme.accent)
      }
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
-     ContinuousSongStaff(song:song,hands:hands,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
+     ContinuousSongStaff(song:song,hands:hands,results:practiceMode == .listenAndPlay ? practice.results : [:],grades:practiceMode == .listenAndPlay ? practice.stepGrades : [:],position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
      if !marking {
       SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
        strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn ? (audio.pitches != nil ? chordFeedback.strikeSerial : feedback.strikeSerial) : nil),
@@ -209,9 +209,6 @@ struct SongsView: View {
      Picker("Practice mode",selection:$practiceMode) {
       ForEach(SongPracticeMode.allCases,id: \.self) { Text($0.rawValue).tag($0) }
      }.pickerStyle(.segmented).disabled(marking || requestingAudio)
-     if practiceMode.restartsOnMistake && practice.wrongMidi != nil {
-      Label("Wrong note — back to the start",systemImage:"arrow.uturn.backward").font(.callout).foregroundStyle(.red)
-     }
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { pauseLesson() }
@@ -255,7 +252,7 @@ struct SongsView: View {
      } else if lesson.phase == .paused {
       Text("Practice paused. Tap Resume when ready.").foregroundStyle(.secondary)
      } else if practice.status == .finished {
-      Label("\(selection == nil ? "Song" : "Passage") complete! Well played!",systemImage:"star.fill").foregroundStyle(.green).font(.headline)
+      Label(practice.allGreen ? "All green — well played!" : "Pass complete — review the red notes",systemImage:practice.allGreen ? "star.fill" : "checkmark.circle").foregroundStyle(practice.allGreen ? Color.green : theme.accent).font(.headline)
      } else if practice.current != nil {
       HStack(alignment:.top) {
        Label("Play " + practice.remainingTones.map { "\($0.hand.short): \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" + "),systemImage:"music.note").foregroundStyle(theme.accent)
@@ -267,11 +264,19 @@ struct SongsView: View {
      }
      if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
-     Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)" + (practiceMode.restartsOnMistake ? " · Mistakes: \(practice.mistakes)" : "")).font(.caption).monospacedDigit()
+     Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)").font(.caption).monospacedDigit()
+     if practiceMode == .listenAndPlay && practice.answeredCount > 0 {
+      Label(practice.allGreen ? "All green — well played!" : "\(practice.correctCount) of \(practice.expectedCount) notes correct",systemImage:practice.allGreen ? "checkmark.circle.fill" : "music.note")
+       .font(.headline).foregroundStyle(practice.allGreen ? Color.green : theme.accent)
+      HStack(spacing:18) {
+       Label("Correct",systemImage:"checkmark.circle.fill").foregroundStyle(.green)
+       Label("Try again",systemImage:"xmark.circle.fill").foregroundStyle(.red)
+      }.font(.caption)
+     }
      }
      Text(practiceMode.instructions).font(.callout).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
-     Text("Play both hands together, or roll the keys with a small delay. Practice gathers each required note before advancing. Quieter notes may need another strike; ambiguous octaves can be played separately. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
+     Text("Play both hands together, or roll the keys with a small delay. Listen & play records each attempt; Practice only waits for correct keys. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
    }.pianoScreen().navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -289,7 +294,6 @@ struct SongsView: View {
   }
   .onChange(of:audio.frame) { _, _ in
    guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
-   let previousMistakes = practice.mistakes
    let previousLoops = practice.completedLoops
    var accepted: Bool
    if let pitches = audio.pitches {
@@ -306,7 +310,6 @@ struct SongsView: View {
     }
     accepted = practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack)
    }
-   if practice.mistakes > previousMistakes { followRequest = UUID() }
    if accepted && practice.completedLoops > previousLoops && practiceMode.loopsWithoutDemo {
     _ = lesson.partCompleted(); followRequest = UUID()
    } else if accepted, practice.status == .finished { if lesson.partCompleted() { demonstrate() } }
@@ -356,6 +359,17 @@ struct SongsView: View {
     let example = PracticeSong(beatsPerBar:4,keySignature:.cMajor,staffLayout:.grand,leftHandClef:.treble,title:"Mi4 left, sol4 right",measures:[SheetMeasure(id:0,notes:notes,rest:0)],playback:notes)
     library.append(example); songIndex = library.count-1; resetSongSelection()
    }
+   if CommandLine.arguments.contains("--preview-round-review") {
+    let notes = [SheetNote(id:0,midi:64,beats:1,syllable:"",hand:.left),SheetNote(id:1,midi:67,beats:1,syllable:""),SheetNote(id:2,midi:67,beats:1,syllable:""),SheetNote(id:3,midi:69,beats:1,syllable:"")]
+    library.append(PracticeSong(beatsPerBar:4,keySignature:.cMajor,staffLayout:.grand,leftHandClef:.treble,title:"Morning practice",measures:[SheetMeasure(id:0,notes:notes,rest:0)],playback:notes))
+    songIndex = library.count-1; resetSongSelection(); practice.start(advanceOnAttempt:true)
+    let heard = CommandLine.arguments.contains("--preview-all-green") ? [64,67,67,69] : [64,66,67,70]
+    for midi in heard {
+     practice.hearPitches([],quiet:true)
+     for _ in 0..<Recognition.matchingFrames { practice.hearPitches([midi],quiet:false) }
+    }
+    lesson.start(); lesson.demonstrationFinished(); lesson.microphoneStarted(); lesson.partCompleted()
+   }
    if CommandLine.arguments.contains("--preview-import-song") {
     let json = """
     {"version":1,"title":"Photo draft — review first","keySignature":"F major","beatsPerBar":2,"measures":[{"notes":[{"pitch":"Bb4","beats":0.75,"uncertain":true},{"pitch":"Bb4","beats":0.25,"tiedFromPrevious":true},{"pitch":"C5","beats":1}]}],"reviewNotes":["Upper-staff melody only. Check it against the photo before Apply."]}
@@ -391,7 +405,7 @@ struct SongsView: View {
      try? await Task.sleep(for:.milliseconds(1100))
      print("LESSON CHECK yourTurn=\(lesson.phase == .yourTurn) speakerOff=\(!player.isPlaying) mockInput=true")
      for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi:64).hz,quiet:false,tuning:[:]) }
-     print("LESSON CHECK wrongStays=\(practice.position == 0)")
+     print("LESSON CHECK wrongRecorded=\(practice.results[0]?[62]?.heard == 64 && practice.status == .finished)")
      for _ in 0..<Recognition.matchingFrames { practice.hear(Key(midi:62).hz,quiet:false,tuning:[:]) }
      if practice.status == .finished && lesson.partCompleted() { demonstrate() }
      try? await Task.sleep(for:.milliseconds(160))
@@ -567,19 +581,19 @@ struct SongsView: View {
   }
   lesson.start(mode:practiceMode)
   if practiceMode.loopsWithoutDemo {
-   practice.start(selection:selection,repeatPassage:true,restartOnMistake:practiceMode.restartsOnMistake); beginListening(afterSound:wasPlayingSound)
+   practice.start(selection:selection,repeatPassage:true); beginListening(afterSound:wasPlayingSound)
   } else { demonstrate() }
  }
  private func demonstrate() {
   let id = UUID(); operation = id; requestingAudio = false; feedback.clear(); chordFeedback.clear(); heardRange = []
-  audio.stop(); player.stop(); practice = SongPractice(notes:song.playback,selection:selection,hands:hands)
+  audio.stop(); player.stop()
   followRequest = UUID()
   let passage = selection, tempo = bpm, style = articulation
   Task {
    guard visible && operation == id && lesson.phase == .demonstration else { return }
    await player.play(song:song,selection:passage,bpm:tempo,repeats:false,articulation:style,hands:hands) {
     guard visible && operation == id && lesson.demonstrationFinished() else { return }
-    practice.start(selection:passage,repeatPassage:false)
+    practice.start(selection:passage,repeatPassage:false,advanceOnAttempt:true)
     beginListening(afterSound:true)
    }
   }
@@ -715,9 +729,9 @@ struct SongScoreLayout {
  let leftClef: SongClef
  private var leftOffset: Double { right.height-100 }
  var height: Double { left.map { $0.height+leftOffset } ?? right.height }
- init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil,grandStaff: Bool = false,leftClef: SongClef = .bass) {
+ init(notes: [SheetNote],key: SongKey,wrong: HandPitch? = nil,grandStaff: Bool = false,leftClef: SongClef = .bass,extraTones: [HandPitch] = []) {
   self.leftClef = leftClef
-  let tones = notes.flatMap(\.tones)
+  let tones = notes.flatMap(\.tones)+extraTones
   right = ScoreInk.bounds(tones.filter { $0.hand == .right }.map(\.midi)+(wrong?.hand == .right ? [wrong!.midi] : []),keySignature:key)
   left = (grandStaff || tones.contains { $0.hand == .left } || wrong?.hand == .left) ? ScoreInk.bounds(tones.filter { $0.hand == .left }.map(\.midi)+(wrong?.hand == .left ? [wrong!.midi] : []),keySignature:key,bass:leftClef == .bass) : nil
  }
@@ -736,11 +750,11 @@ struct SongScoreLayout {
    context.stroke(line,with:.color(.secondary),lineWidth:2)
   }
  }
- func drawSymbol(_ context: GraphicsContext,symbol: SongStaffSymbol,x: Double,previousX: Double?,key: SongKey,dim: Bool = false,annotation: String? = nil,hands: SongHands = .both) {
+ func drawSymbol(_ context: GraphicsContext,symbol: SongStaffSymbol,x: Double,previousX: Double?,key: SongKey,dim: Bool = false,annotation: String? = nil,hands: SongHands = .both,result: Bool? = nil) {
   guard symbol.hand == .right || left != nil else { return }
   let bottom = bottom(for:symbol.hand)
   if let midi = symbol.midi {
-   ScoreInk.note(context,midi:midi,x:x,bottom:bottom,beats:symbol.beats,color:symbol.hand.color.opacity(dim || !hands.includes(symbol.hand) ? 0.3 : 1),keySignature:key,annotation:annotation,bass:isBass(symbol.hand))
+   ScoreInk.note(context,midi:midi,x:x,bottom:bottom,beats:symbol.beats,color:(result.map { $0 ? Color.green : Color.red } ?? symbol.hand.color).opacity(dim || !hands.includes(symbol.hand) ? 0.3 : 1),keySignature:key,annotation:annotation,bass:isBass(symbol.hand))
    if let previousX { ScoreInk.tie(context,from:previousX+12,to:x-12,y:ScoreInk.y(midi,bottom:bottom,keySignature:key,bass:isBass(symbol.hand))+17) }
   } else { ScoreInk.rest(context,beats:symbol.beats,x:x,bottom:bottom) }
  }
@@ -761,6 +775,8 @@ private struct ContinuousSongStaff: View {
  @Environment(\.pianoTheme) private var theme
  let song: PracticeSong
  let hands: SongHands
+ let results: SongAttemptResults
+ let grades: [Int:Bool]
  let position: Int
  let wrong: Int?
  let selection: ClosedRange<Int>?
@@ -779,7 +795,15 @@ private struct ContinuousSongStaff: View {
   guard let wrong, song.playback.indices.contains(position) else { return .right }
   return song.playback[position].tones.min { abs($0.midi-wrong) < abs($1.midi-wrong) }?.hand ?? .right
  }
- private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) },grandStaff:song.usesGrandStaff,leftClef:song.effectiveLeftClef) }
+ private var reviewWrongNotes: [HandPitch] {
+  results.flatMap { index,answers -> [HandPitch] in
+   guard song.playback.indices.contains(index) else { return [] }
+   return answers.values.filter { !$0.correct }.map { attempt in
+    HandPitch(midi:attempt.heard,hand:song.playback[index].tones.first { $0.midi == attempt.expected }?.hand ?? .right)
+   }
+  }
+ }
+ private var layout: SongScoreLayout { SongScoreLayout(notes:song.playback,key:song.keySignature,wrong:wrong.map { HandPitch(midi:$0,hand:wrongHand) },grandStaff:song.usesGrandStaff,leftClef:song.effectiveLeftClef,extraTones:reviewWrongNotes) }
  private var bottom: Double { layout.right.bottom }
  private var height: Double { layout.height }
  var body: some View {
@@ -788,7 +812,8 @@ private struct ContinuousSongStaff: View {
     ScrollView(.horizontal) {
      ZStack(alignment: .topLeading) {
       Canvas { context, size in
-       layout.drawStaff(context,width:size.width,key:song.keySignature,meter:song.beatsPerBar)
+       let score = layout, height = size.height
+       score.drawStaff(context,width:size.width,key:song.keySignature,meter:song.beatsPerBar)
        let annotations = SongNotation.toneAccidentals(measures:song.measures,key:song.keySignature)
        let ends = Set(song.measures.compactMap { $0.notes.last?.id })
        let rests = Dictionary(uniqueKeysWithValues:song.measures.filter { $0.rest > 0 }.compactMap { bar in bar.notes.last.map { ($0.id,bar.rest) } })
@@ -801,7 +826,7 @@ private struct ContinuousSongStaff: View {
        for symbol in symbols {
         let note = song.playback[symbol.step], x = header+Double(symbol.step)*slot+28
         let included = selection.map { $0.overlaps(symbol.step...symbol.lastStep) } ?? true
-        layout.drawSymbol(context,symbol:symbol,x:x,previousX:symbol.tieFromStep.map { header+Double($0)*slot+28 },key:song.keySignature,dim:!included,annotation:symbol.midi.flatMap { annotations[note.id]?[$0] },hands:hands)
+        score.drawSymbol(context,symbol:symbol,x:x,previousX:symbol.tieFromStep.map { header+Double($0)*slot+28 },key:song.keySignature,dim:!included,annotation:symbol.midi.flatMap { annotations[note.id]?[$0] },hands:hands,result:symbol.midi.flatMap { SongAttemptReview.grade(results,steps:symbol.step...symbol.lastStep,midi:$0) })
        }
        for (index,note) in song.playback.enumerated() {
         let x = header + Double(index)*slot + 28
@@ -810,15 +835,22 @@ private struct ContinuousSongStaff: View {
         if active {
          context.fill(Path(roundedRect: CGRect(x:x-24,y:8,width:48,height:height-16), cornerRadius: 9), with: .color(.orange.opacity(0.20)))
         }
+        if let correct = grades[index] {
+         context.draw(Text(Image(systemName:correct ? "checkmark.circle.fill" : "xmark.circle.fill")).font(.system(size:12)).foregroundColor(correct ? .green : .red),at:CGPoint(x:x,y:height-58))
+        }
+        for attempt in (results[index]?.values.sorted { $0.expected < $1.expected } ?? []) where !attempt.correct {
+         let hand = note.tones.first { $0.midi == attempt.expected }?.hand ?? .right
+         ScoreInk.note(context,midi:attempt.heard,x:x+41,bottom:score.bottom(for:hand),beats:1,color:.red,forceAccidental:true,keySignature:song.keySignature,bass:score.isBass(hand))
+        }
         context.draw(Text(note.syllable).font(.system(size: 12)), at: CGPoint(x:x,y:height-36))
         context.draw(Text(note.tones.map { "\($0.hand.short) \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:" · ")).font(.system(size: 11)).foregroundColor(active ? theme.accent : .secondary), at: CGPoint(x:x,y:height-17))
         if ends.contains(note.id) {
-         layout.drawBar(context,x:x+72)
+         score.drawBar(context,x:x+72)
         }
-        layout.drawSharedRest(context,beats:note.restBefore,x:x-43)
-        if let rest = rests[note.id] { layout.drawSharedRest(context,beats:rest,x:x+50) }
+        score.drawSharedRest(context,beats:note.restBefore,x:x-43)
+        if let rest = rests[note.id] { score.drawSharedRest(context,beats:rest,x:x+50) }
         if active, let wrong {
-         ScoreInk.note(context, midi: wrong, x: x+43, bottom: layout.bottom(for:wrongHand), beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature,bass:layout.isBass(wrongHand))
+         ScoreInk.note(context, midi: wrong, x: x+43, bottom: score.bottom(for:wrongHand), beats: 1, color:.red,forceAccidental:true,keySignature:song.keySignature,bass:score.isBass(wrongHand))
         }
        }
       }
@@ -829,6 +861,7 @@ private struct ContinuousSongStaff: View {
          Color.clear.frame(width:slot,height:height).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(!marking).id(index)
          .accessibilityLabel("\(index+1): \(song.playback[index].tones.map { "\($0.hand.title): \(Key(midi:$0.midi).practiceName(in:song.keySignature))" }.joined(separator:", "))\(index == position ? ", play this note" : "")\(selection?.contains(index) == true ? ", in selected passage" : "")")
+         .accessibilityValue(grades[index].map { $0 ? "Correct" : "Try again" } ?? (results[index] == nil ? "Not played" : "In progress"))
          .accessibilityHint(marking ? "Tap to mark the start or end of your passage" : "Use Mark passage to select notes")
        }
        Color.clear.frame(width: geometry.size.width*0.7)
