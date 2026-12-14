@@ -49,3 +49,4 @@ Build 2 is now assigned to PianoTrainer testing (one existing owner tester); App
 ## Build 3
 
 Version 1.0.0 (3) changes the photo transcription prompt to request complete inline JSON in one fenced json code block with ChatGPT’s Copy button, instead of a downloadable file. In-app instructions now lead directly to Paste JSON → Paste → Review. Includes the build 2 screen-awake fix and realistic piano icon. Signed Release archive succeeded; import regression and simulator build checks passed before packaging.
+Build 3 uploaded successfully, finished Apple processing, and is assigned to PianoTrainer testing. App Store Connect shows Testing for 1.0.0 (3); the existing owner tester can update through TestFlight. No public review submission or release was performed.
