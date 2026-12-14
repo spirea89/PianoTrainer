@@ -30,4 +30,9 @@ The 1024px opaque AppIcon is included in Assets.xcassets. PrivacyInfo.xcprivacy 
 - Store description, keywords, review notes, support URL and manual release selected and saved in the draft listing.
 - Public privacy/support HTML documents published to the existing main-branch GitHub Pages site (without changing the existing web app). Source copies are here for future maintenance.
 - Genuine simulator screenshots in Screenshots/iPhone and Screenshots/iPad; capture uses the real UI, with debug launch flags only to select screen/theme and reset the built-in song. No simulated grading outcomes are shown.
-- Still required before public submission: screenshot upload, app privacy and age-rating questionnaire, categories/pricing/availability, review contact details, confirmation of arrangement rights, and real-instrument TestFlight testing. The listing is not submitted for public review.
+- Still required before public submission: screenshot upload, age-rating questionnaire, categories/availability, review contact details, confirmation of arrangement rights, and real-instrument TestFlight testing. The listing is not submitted for public review.
+
+- Apple processed build 1.0.0 (1); status Ready to Test. Internal group PianoTrainer testing has this build and one owner-account tester, invitation status Invited. Automatic build distribution is disabled. No external testers were invited.
+- The user approved Apple's privacy declaration; Data Not Collected is published with the live policy URL.
+- Free pricing ($0.00 base price with zero-price equivalents across storefronts) confirmed in App Store Connect. Country availability is still unset; public release remains manual and the version is Prepare for Submission.
+- TestFlight group: https://appstoreconnect.apple.com/teams/2649601a-ef09-4d4b-904d-a8b41c04dbf1/apps/6847136060/testflight/groups/43a8adda-7ca1-486a-a1f4-4f93197bf27a/builds
