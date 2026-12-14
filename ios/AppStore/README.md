@@ -42,3 +42,6 @@ The 1024px opaque AppIcon is included in Assets.xcassets. PrivacyInfo.xcprivacy 
 Version 1.0.0 (2) adds the realistic grand piano icon and disables automatic screen locking during active foreground Games/calibration listening and Songs playback/practice. Pause/stop, navigation, inactive/background scenes, errors and interruption cleanup restore normal Auto-Lock. Manual locking remains possible. The screen-awake coordinator has an actual UIKit runtime verification via --verify-screen-awake in Debug.
 
 The owner reported a successful real-piano test of build 1 except for automatic screen locking. TestFlight exposes installations/sessions/crashes and manually submitted feedback; the app does not record piano audio, played-note history or a test checklist.
+
+Build 2 export/upload succeeded; Apple reports Binary State Validated. The screen-awake UIKit runtime check passed. The owner install of build 1 is visible in TestFlight; detailed session/crash/feedback metrics had not populated when checked.
+Build 2 is now assigned to PianoTrainer testing (one existing owner tester); App Store Connect shows Testing. The owner can update through TestFlight and verify no automatic locking during practice beyond the normal device Auto-Lock interval.
