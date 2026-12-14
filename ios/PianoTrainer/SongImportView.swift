@@ -14,8 +14,8 @@ struct PhotoSongHelpView: View {
     VStack(alignment:.leading,spacing:18) {
      Text("Photo → ChatGPT → song").font(.title2.bold())
      Text("1. Take a clear, upright photo of the whole score. For multiple pages, include them in reading order.")
-     Text("2. Attach the photo in ChatGPT and paste the transcription prompt below. Ask for a song.pianotrainer.json file, or copy its JSON response.")
-     Text("3. Return to Songs → Import song. Choose From Files or Paste JSON. The transcription opens directly in the editor; compare it with your sheet before Apply.")
+     Text("2. Attach the photo in ChatGPT and paste the transcription prompt below. The prompt asks for the complete JSON in one code block. Tap Copy on that code block.")
+     Text("3. Return to Songs → Import song. Choose Paste JSON and tap Paste, then Review. The transcription opens directly in the editor; compare it with your sheet before Apply.")
      Button(copied ? "Prompt copied" : "Copy ChatGPT prompt",systemImage:"doc.on.doc") {
       UIPasteboard.general.string = SongFile.transcriptionPrompt; copied = true
      }.buttonStyle(PianoPrimaryButton())

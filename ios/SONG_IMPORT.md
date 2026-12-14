@@ -1,6 +1,6 @@
 # Sheet photo to editable song
 
-Open **Songs → Import song → Photo with ChatGPT**, copy the prompt, and attach your photo in ChatGPT. Use the resulting JSON through **From Files** or **Paste JSON**. Import opens a new editor draft with review comments. Check notes and rhythms against the photograph, preview it, then Apply. Cancel leaves the library unchanged.
+Open **Songs → Import song → Photo with ChatGPT**, copy the prompt, and attach your photo in ChatGPT. The prompt requests the complete JSON directly in one `json` code block, with no downloadable file. Tap the code block’s **Copy** button in ChatGPT, then return to **Songs → Import song → Paste JSON → Paste → Review**. **From Files** remains available for existing JSON files. Import opens a new editor draft with review comments. Check notes and rhythms against the photograph, preview it, then Apply. Cancel leaves the library unchanged.
 
 Photograph the page upright and flat, with good light and all staff lines visible. A separate close photo of each page works better than a distant spread. Both hands can be represented with hand labels, simultaneous notes, and ties for held pitches. The app does not perform camera recognition or upload photos itself.
 

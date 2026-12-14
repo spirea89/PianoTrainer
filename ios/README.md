@@ -151,7 +151,7 @@ Xcode 27.2 is installed. Commands use an explicit `DEVELOPER_DIR` because the sy
 
 ## Import from sheet photos
 
-Songs → Import song → Photo with ChatGPT provides a copyable transcription prompt. Attach a photo in ChatGPT, request the JSON, then use From Files or Paste JSON. Successful imports open a new draft directly in the editor; Apply saves it to the local library. Review comments are expanded for checking uncertain notes against the photo. The existing song is preserved when importing or cancelling.
+Songs → Import song → Photo with ChatGPT provides a copyable transcription prompt. Attach a photo in ChatGPT; the prompt requests the complete JSON in a single copyable code block instead of a download. Tap Copy in ChatGPT, then use Paste JSON → Paste → Review. From Files remains available for existing files. Successful imports open a new draft directly in the editor; Apply saves it to the local library. Review comments are expanded for checking uncertain notes against the photo. The existing song is preserved when importing or cancelling.
 
 This is photo-assisted transcription through ChatGPT, not automatic camera recognition inside the app. No photos are uploaded by PianoTrainer. Imported songs are saved locally when you tap Apply. Keep the original JSON externally if you also want a separate copy.
 
