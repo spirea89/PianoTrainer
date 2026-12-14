@@ -620,16 +620,16 @@ var review = SongPractice(notes:loopNotes)
 review.start(selection:1...2,advanceOnAttempt:true)
 review.hear(nil,quiet:true,tuning:[:]); review.hear(nil,quiet:false,tuning:[:])
 check(review.position == 1 && review.results.isEmpty, "Silence and unrecognized sound are not attempts")
-let wrongF = 440*pow(2,Double(65-69)/12)
-review.hear(wrongF,quiet:false,tuning:[:])
+let nearWrongHz = 440*pow(2,Double(63-69)/12)
+review.hear(nearWrongHz,quiet:false,tuning:[:])
 check(review.position == 1 && review.results.isEmpty, "Review waits for stable recognition, not a single noisy observation")
-review.hear(wrongF,quiet:false,tuning:[:])
-check(review.position == 2 && review.results[1]?[62] == SongPitchAttempt(expected:62,heard:65) && review.stepGrades[1] == false, "Wrong attempt is recorded red at its original position and advances")
-for _ in 0..<8 { review.hear(wrongF,quiet:false,tuning:[:]) }
+review.hear(nearWrongHz,quiet:false,tuning:[:])
+check(review.position == 2 && review.results[1]?[62] == SongPitchAttempt(expected:62,heard:63) && review.stepGrades[1] == false, "Wrong attempt is recorded red at its original position and advances")
+for _ in 0..<8 { review.hear(nearWrongHz,quiet:false,tuning:[:]) }
 check(review.position == 2 && review.answeredCount == 1, "Held wrong note cannot run through the next notes")
 for _ in 0..<2 { review.hear(440*pow(2,Double(64-69)/12),quiet:false,tuning:[:]) }
 check(review.status == .finished && review.correctCount == 1 && review.expectedCount == 2 && !review.allGreen, "Mixed round finishes after the selected end without waiting for correction")
-check(review.results[1]?[62]?.heard == 65 && review.stepGrades[2] == true, "Earlier red and later green attempts remain in the finished round")
+check(review.results[1]?[62]?.heard == 63 && review.stepGrades[2] == true, "Earlier red and later green attempts remain in the finished round")
 var reviewLesson = SongLesson(); reviewLesson.start(); reviewLesson.demonstrationFinished(); reviewLesson.microphoneStarted()
 check(reviewLesson.partCompleted() && reviewLesson.phase == .demonstration && reviewLesson.completedRounds == 1 && !review.results.isEmpty, "An imperfect round returns to the demo while its review remains available")
 review.start(selection:1...2,advanceOnAttempt:true)
@@ -660,10 +660,59 @@ for _ in 0..<2 { heldReview.hearPitches([61],quiet:false) }
 check(heldReview.status == .finished && heldReview.answeredCount == 2, "A released and replayed wrong pitch can answer the next target")
 check(SongAttemptReview.grade(chordReview.results,steps:0...0,midi:48) == true && SongAttemptReview.grade(chordReview.results,steps:0...0,midi:64) == false && SongAttemptReview.grade(chordReview.results,steps:0...0,midi:72) == nil, "Notation distinguishes green, red, and unattempted pitches")
 var pausedReview = SongPractice(notes:loopNotes); pausedReview.start(advanceOnAttempt:true)
-pausedReview.hear(wrongF,quiet:false,tuning:[:]); pausedReview.pause(); pausedReview.resume()
-for _ in 0..<3 { pausedReview.hear(wrongF,quiet:false,tuning:[:]) }
+let pausedNearHz = 440*pow(2,Double(62-69)/12)
+pausedReview.hear(pausedNearHz,quiet:false,tuning:[:]); pausedReview.pause(); pausedReview.resume()
+for _ in 0..<3 { pausedReview.hear(pausedNearHz,quiet:false,tuning:[:]) }
 check(pausedReview.answeredCount == 0, "Resuming does not accept a wrong key held through Pause")
 
+check(SongMistakePolicy.relevant([36,58,59,60,61,62,63,72],expected:[60]) == [58,59,60,61,62], "Mistake neighborhood includes only two semitones either side, with octave intact")
+for heard in [21,48,57,63,72,108] {
+ var filtered = SongPractice(notes:[target]); filtered.start(advanceOnAttempt:true)
+ for _ in 0..<4 { filtered.hearPitches([heard],quiet:false,attack:true) }
+ check(filtered.results.isEmpty && filtered.position == 0, "Distant polyphonic pitch \(heard) does not score or advance")
+ for _ in 0..<4 { filtered.hear(440*pow(2,Double(heard-69)/12),quiet:false,tuning:[:],attack:true) }
+ check(filtered.results.isEmpty && filtered.position == 0, "Distant monophonic pitch \(heard) does not score or advance")
+}
+for heard in [58,59,61,62] {
+ var neighbor = SongPractice(notes:[target]); neighbor.start(advanceOnAttempt:true)
+ for _ in 0..<2 { neighbor.hearPitches([heard],quiet:false) }
+ check(neighbor.status == .finished && neighbor.results[0]?[60]?.heard == heard && neighbor.correctCount == 0, "Nearby key \(heard) remains a red advancing attempt")
+}
+var filteredChord = SongPractice(notes:twoHands.playback)
+filteredChord.start(selection:0...0,advanceOnAttempt:true)
+for _ in 0..<2 { filteredChord.hearPitches([48,84],quiet:false) }
+check(filteredChord.position == 0 && filteredChord.answeredCount == 1 && filteredChord.results[0]?[48]?.correct == true, "Correct bass plus distant noise does not consume the right-hand answer")
+for _ in 0..<2 { filteredChord.hearPitches([49,84],quiet:false) }
+check(filteredChord.answeredCount == 1, "A pitch near an already-answered bass key cannot be assigned to the remaining treble key")
+for _ in 0..<2 { filteredChord.hearPitches([65,84],quiet:false) }
+check(filteredChord.status == .finished && filteredChord.results[0]?[64]?.heard == 65 && filteredChord.answeredCount == 2, "Nearby treble error is graded independently while distant noise stays ignored")
+var cleanNoiseChord = SongPractice(notes:twoHands.playback)
+cleanNoiseChord.start(selection:0...0,advanceOnAttempt:true)
+for _ in 0..<2 { cleanNoiseChord.hearPitches([21,48,64,108],quiet:false) }
+check(cleanNoiseChord.allGreen, "Both correct hands remain green with unrelated pitches present")
+var heldNoise = SongPractice(notes:[target,repeated]); heldNoise.start(advanceOnAttempt:true)
+for _ in 0..<2 { heldNoise.hearPitches([60],quiet:false) }
+for _ in 0..<4 { heldNoise.hearPitches([84],quiet:false,attack:true) }
+for _ in 0..<4 { heldNoise.hearPitches([60],quiet:false) }
+check(heldNoise.position == 1 && heldNoise.answeredCount == 1, "Ignored distant noise cannot rearm a held repeated key")
+var practiceNoise = SongPractice(notes:[target]); practiceNoise.start()
+for _ in 0..<3 { practiceNoise.hearPitches([84],quiet:false) }
+check(practiceNoise.wrongMidi == nil && practiceNoise.position == 0, "Practice-only mode also suppresses distant error feedback")
+for _ in 0..<2 { practiceNoise.hearPitches([61],quiet:false) }
+check(practiceNoise.wrongMidi == 61 && practiceNoise.position == 0, "Practice-only still shows nearby wrong keys without advancing")
+check(practiceNoise.relevantPitches([36,60,61,84]) == [60,61], "Keyboard feedback uses the same mistake neighborhood")
+
+var interruptedNear = SongPractice(notes:[target]); interruptedNear.start(advanceOnAttempt:true)
+let nearCSharp = 440*pow(2,Double(61-69)/12)
+interruptedNear.hear(nearCSharp,quiet:false,tuning:[:])
+interruptedNear.hearPitches([84],quiet:false)
+interruptedNear.hear(nearCSharp,quiet:false,tuning:[:])
+check(interruptedNear.results.isEmpty, "Distant spectral noise clears stale monophonic confirmation without creating an attempt")
+var interruptedSpectrum = SongPractice(notes:[target]); interruptedSpectrum.start(advanceOnAttempt:true)
+interruptedSpectrum.hearPitches([61],quiet:false)
+interruptedSpectrum.hear(440*pow(2,Double(84-69)/12),quiet:false,tuning:[:])
+interruptedSpectrum.hearPitches([61],quiet:false)
+check(interruptedSpectrum.results.isEmpty, "Distant monophonic noise clears stale spectral confirmation")
 if let flag = CommandLine.arguments.firstIndex(of:"--write-example"), CommandLine.arguments.indices.contains(flag+1) {
  try! SongFile.encode(.christmas).write(to:URL(fileURLWithPath:CommandLine.arguments[flag+1]))
 }

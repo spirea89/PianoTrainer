@@ -294,6 +294,15 @@ struct MelodyPlan: Sendable {
  }
 }
 
+// Context gate for song mistakes, separate from the detector's cents tolerance.
+// Distant pitches are ignored, never treated as a correct answer or a rest.
+enum SongMistakePolicy {
+ static let semitoneRadius = 2
+ static func isNearby(_ heard: Int,to expected: Int) -> Bool { abs(heard-expected) <= semitoneRadius }
+ static func relevant(_ heard: Set<Int>,expected: Set<Int>) -> Set<Int> {
+  heard.filter { pitch in expected.contains { isNearby(pitch,to:$0) } }
+ }
+}
 struct SongPitchAttempt: Equatable, Sendable {
  let expected: Int
  let heard: Int
@@ -347,6 +356,8 @@ struct SongPractice {
  var expectedCount: Int { range.reduce(0) { $0+requiredTones(at:$1).count } }
  var allGreen: Bool { expectedCount > 0 && answeredCount == expectedCount && correctCount == expectedCount }
  private var stepHeard: Set<Int> { Set(results[position]?.values.map(\.heard) ?? []) }
+ var feedbackTargets: Set<Int> { Set(current?.tones.filter { hands.includes($0.hand) }.map(\.midi) ?? []) }
+ func relevantPitches(_ pitches: Set<Int>) -> Set<Int> { SongMistakePolicy.relevant(pitches,expected:feedbackTargets) }
  var expectedMidi: Int? { remainingTones.first?.midi }
  init(notes: [SheetNote], selection: ClosedRange<Int>? = nil, hands: SongHands = .both) {
   self.notes = notes; self.hands = hands; range = SongPassage.range(selection,count:notes.count); position = range.lowerBound
@@ -379,6 +390,7 @@ struct SongPractice {
   let target = remainingTones.min { abs(log2(hz/reference($0.midi))) < abs(log2(hz/reference($1.midi))) }?.midi ?? expected.midi
   let correct = abs(1200*log2(hz/reference(target))) < Recognition.cents
   let heard = correct ? target : (21...108).min { abs(log2(hz/reference($0))) < abs(log2(hz/reference($1))) }!
+  guard correct || SongMistakePolicy.isNearby(heard,to:target) else { stable = 0; candidate = nil; chordStable = [:]; return false }
   observeRelease([heard])
   if advanceOnAttempt && (stepHeard.contains(heard) || (!correct && ringingPitches.contains(heard) && !attack)) { stable = 0; candidate = nil; return false }
   if waitingForRelease {
@@ -399,6 +411,9 @@ struct SongPractice {
  @discardableResult mutating func hearPitches(_ pitches: Set<Int>,quiet: Bool,attack: Bool = false) -> Bool {
   guard status == .playing, let current else { return false }
   if quiet { clearEvidence(); return false }
+  // Unrelated sound is not a release or a fresh piano attack. In particular,
+  // it must not rearm a held key and run through repeated notes.
+  if !pitches.isEmpty && relevantPitches(pitches).isEmpty { chordStable = [:]; stable = 0; candidate = nil; return false }
   if attack { blockedPitches = []; absentFrames = [:]; chordStable = [:] }
   observeRelease(pitches)
   for midi in Set(chordStable.keys).union(pitches) {
@@ -415,11 +430,12 @@ struct SongPractice {
    }
    for heard in extras.sorted() {
     guard let target = remainingTones.min(by:{ abs($0.midi-heard) < abs($1.midi-heard) }) else { break }
+    guard SongMistakePolicy.isNearby(heard,to:target.midi) else { continue }
     storeAnswer(expected:target.midi,heard:heard); answered = true
    }
   }
   if answered { return finishAnswer() }
-  if !advanceOnAttempt, let wrong = pitches.subtracting(expected).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) { wrongMidi = wrong }
+  if !advanceOnAttempt, let wrong = SongMistakePolicy.relevant(pitches.subtracting(expected),expected:expected).sorted().first(where:{ chordStable[$0,default:0] >= Recognition.matchingFrames }) { wrongMidi = wrong }
   return false
  }
  private mutating func clearEvidence() {
@@ -482,7 +498,7 @@ enum SongPracticeMode: String, CaseIterable {
  var loopsWithoutDemo: Bool { self == .practiceOnly }
  var instructions: String {
   switch self {
-  case .listenAndPlay: return "The app plays once, then you play once. Each recognized attempt moves on: correct notes stay green and wrong notes stay red. Review the whole passage during the next demonstration, then try for all green."
+  case .listenAndPlay: return "The app plays once, then you play once. Each nearby recognized attempt moves on: correct notes stay green and wrong notes stay red. Review the whole passage during the next demonstration, then try for all green."
   case .practiceOnly: return "Practice only listens to you. It waits for the correct notes, then loops to the start of your selection. With no passage marked, it loops the full song. Pause stops practice."
   }
  }

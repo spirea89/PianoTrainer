@@ -275,6 +275,7 @@ struct SongsView: View {
      }
      }
      Text(practiceMode.instructions).font(.callout).foregroundStyle(.secondary)
+     Text("Only nearby mistakes count (within two semitones of an expected note). Distant pitches and octave errors are ignored.").font(.caption).foregroundStyle(.secondary)
      DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
      Text("Play both hands together, or roll the keys with a small delay. Listen & play records each attempt; Practice only waits for correct keys. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
     }.padding().padding(.bottom,30)
@@ -297,15 +298,17 @@ struct SongsView: View {
    let previousLoops = practice.completedLoops
    var accepted: Bool
    if let pitches = audio.pitches {
-    let targets = Set(practice.current?.tones.filter { hands.includes($0.hand) }.map(\.midi) ?? [])
-    chordFeedback.observe(pitches,expected:targets,quiet:audio.quiet,attack:audio.attack)
-    heardRange.formUnion(pitches)
+    let relevant = practice.relevantPitches(pitches)
+    chordFeedback.observe(relevant,expected:practice.feedbackTargets,quiet:audio.quiet,attack:audio.attack)
+    heardRange.formUnion(relevant)
     accepted = practice.hearPitches(pitches,quiet:audio.quiet,attack:audio.attack)
     if !accepted && pitches.isEmpty { accepted = practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack) }
    } else {
     if let target = practice.expectedMidi {
-     let nearest = practice.remainingTones.min { abs(log2((audio.hz ?? 1)/(session.tuning[$0.midi] ?? Key(midi:$0.midi).hz))) < abs(log2((audio.hz ?? 1)/(session.tuning[$1.midi] ?? Key(midi:$1.midi).hz))) }?.midi ?? target
-     feedback.observe(audio.hz,quiet:audio.quiet,expected:nearest,tuning:session.tuning,attack:audio.attack)
+     let nearest = practice.feedbackTargets.min { abs(log2((audio.hz ?? 1)/(session.tuning[$0] ?? Key(midi:$0).hz))) < abs(log2((audio.hz ?? 1)/(session.tuning[$1] ?? Key(midi:$1).hz))) } ?? target
+     let heard = RecognizedPianoNote.resolve(audio.hz,quiet:audio.quiet,expected:nearest,tuning:session.tuning)
+     let relevant = heard.map { !practice.relevantPitches([$0.midi]).isEmpty } ?? false
+     feedback.observe(relevant ? audio.hz : nil,quiet:audio.quiet || !relevant,expected:nearest,tuning:session.tuning,attack:audio.attack)
      if let note = feedback.note { heardRange.insert(note.midi) }
     }
     accepted = practice.hear(audio.hz,quiet:audio.quiet,tuning:session.tuning,attack:audio.attack)
