@@ -1,0 +1,33 @@
+# App Store release preparation
+
+Working release: PianoTrainer 1.0.0 (1), free, iPhone and iPad, iOS 17+.
+
+The 1024px opaque AppIcon is included in Assets.xcassets. PrivacyInfo.xcprivacy declares no tracking or collected data and the app-only UserDefaults reason CA92.1. Style > Privacy describes actual local storage and optional external ChatGPT use. Listing copy is in listing.json; null URLs must be filled with verified live pages before submission.
+
+## Release steps
+
+1. Register com.spirea.PianoTrainer on the existing Apple team and create the App Store Connect record, SKU pianotrainer-ios-001.
+2. Archive Release for a generic iOS device. Export through Xcode Organizer > Distribute App > App Store Connect, then upload and wait for processing. Do not upload simulator or unsigned archives.
+3. Test the processed build through TestFlight on a real piano: microphone permission/recovery, both hands, calibrated and standard tuning, saved songs and calibration after relaunch, and both themes. Simulator screenshots do not verify acoustic recognition.
+4. Provide a live support page with a monitored contact route and a public privacy policy. The privacy policy must reflect the optional external ChatGPT flow and distinguish local storage from data collection.
+5. Upload genuine iPhone and iPad screenshots, complete age-rating questions based on the actual app, app privacy (no data collected for this version), content-rights declarations, review contact details, and free pricing/availability. Do not choose the Kids Category merely because the app has a Kids visual theme.
+6. Confirm distribution rights for the built-in arrangement transcribed from the supplied sheet before public release; the traditional tune and a particular printed arrangement can have different rights. Use an original or licensed arrangement if necessary.
+7. Submit the tested build for review with manual release. Nothing is publicly released just by uploading a TestFlight build.
+
+## References
+
+- https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/
+- https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/
+- https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
+- https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+
+## Prepared 14 December 2026
+
+- App record created: https://appstoreconnect.apple.com/apps/6847136060/distribution
+- Public name: PianoTrainer: Play & Learn (PianoTrainer alone was unavailable).
+- Bundle ID registered on the existing team. Signed Release archive built with Xcode 27.2.
+- Version 1.0.0 (build 1) exported and uploaded successfully to App Store Connect. Upload confirmation logged in /tmp/piano-testflight-upload.log; archive at /tmp/PianoTrainer-1.0.0.xcarchive. These temporary paths are local working artifacts, not versioned backups.
+- Store description, keywords, review notes, support URL and manual release selected and saved in the draft listing.
+- Public privacy/support HTML documents published to the existing main-branch GitHub Pages site (without changing the existing web app). Source copies are here for future maintenance.
+- Genuine simulator screenshots in Screenshots/iPhone and Screenshots/iPad; capture uses the real UI, with debug launch flags only to select screen/theme and reset the built-in song. No simulated grading outcomes are shown.
+- Still required before public submission: screenshot upload, app privacy and age-rating questionnaire, categories/pricing/availability, review contact details, confirmation of arrangement rights, and real-instrument TestFlight testing. The listing is not submitted for public review.

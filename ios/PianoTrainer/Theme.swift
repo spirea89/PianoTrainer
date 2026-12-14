@@ -127,6 +127,7 @@ struct PianoStatus: View {
 }
 
 struct AppearanceView: View {
+ @State private var showPrivacy = false
  @Environment(\.pianoTheme) private var theme
  @Binding var selection: PianoTheme
  var body: some View {
@@ -158,10 +159,12 @@ struct AppearanceView: View {
        .accessibilityValue(selection == option ? "Selected" : "Not selected")
        .accessibilityHint("Apply this appearance throughout the app")
      }
+     Button("Privacy",systemImage:"hand.raised") { showPrivacy = true }.buttonStyle(.bordered)
      Label("Themes change the look. Your songs, notes, and practice modes work the same way.",systemImage:"pianokeys")
       .font(.callout).foregroundStyle(theme.secondaryText).padding(.horizontal,4)
     }.padding(20).padding(.bottom,24)
    }.pianoScreen().navigationTitle("Style").navigationBarTitleDisplayMode(.inline)
+    .sheet(isPresented:$showPrivacy) { PianoPrivacyView() }
   }.pianoScreen()
  }
 }
@@ -177,5 +180,25 @@ struct PianoInfoBox<Content: View>: View {
     .frame(maxWidth:.infinity,alignment:.leading)
   } label: { Label(title,systemImage:"info.circle").font(.headline) }
    .pianoCard()
+ }
+}
+
+struct PianoPrivacyView: View {
+ @Environment(\.dismiss) private var dismiss
+ var body: some View {
+  NavigationStack {
+   ScrollView {
+    VStack(alignment:.leading,spacing:18) {
+     Text("Your piano practice stays on your device.").font(.title2.bold())
+     Text("PianoTrainer does not collect or transmit personal data. There are no accounts, advertisements, analytics, or tracking SDKs.")
+     Text("The microphone is used only while you choose to calibrate or practise. Audio is analysed on this device to recognise notes. It is never recorded to a file or uploaded.")
+     Text("Your songs, keyboard range, calibration, and theme are stored locally. Songs and calibration are excluded from device backup. Practice results are temporary. You can reset calibration in Calibration, remove songs in Songs, or delete the app to remove its local data.")
+     Text("Photo transcription is optional and happens outside PianoTrainer. If you send a sheet photo to ChatGPT, that service handles it under its own privacy terms. PianoTrainer does not upload photos or contact ChatGPT.")
+     Text("Files that you choose from iCloud Drive or another provider remain subject to that provider’s settings. Copies stored by PianoTrainer stay locally in the app.")
+     Text("Updated 14 December 2026").font(.caption).foregroundStyle(.secondary)
+    }.padding()
+   }.pianoScreen().navigationTitle("Privacy").navigationBarTitleDisplayMode(.inline)
+    .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
+  }.pianoScreen()
  }
 }
