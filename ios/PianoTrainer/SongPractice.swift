@@ -380,8 +380,8 @@ struct SongPractice {
   chordStable = [:]; blockedPitches.formUnion(remainingTones.map(\.midi))
  }
  mutating func resume() { if status == .paused { status = .playing } }
- // Review mode records recognized wrong attempts and moves on. Practice-only
- // mode still waits for correct keys. Silence and held keys are never answers.
+ // Attempt grading records nearby wrong notes and moves on in either song mode.
+ // Silence, unrelated pitches, and held keys are never fresh answers.
  @discardableResult mutating func hear(_ hz: Double?, quiet: Bool, tuning: [Int: Double], attack: Bool = false) -> Bool {
   guard status == .playing, let expected = current else { return false }
   if quiet { clearEvidence(); return false }
@@ -499,7 +499,7 @@ enum SongPracticeMode: String, CaseIterable {
  var instructions: String {
   switch self {
   case .listenAndPlay: return "The app plays once, then you play once. Each nearby recognized attempt moves on: correct notes stay green and wrong notes stay red. Review the whole passage during the next demonstration, then try for all green."
-  case .practiceOnly: return "Practice only listens to you. It waits for the correct notes, then loops to the start of your selection. With no passage marked, it loops the full song. Pause stops practice."
+  case .practiceOnly: return "Practice only listens to you. Each nearby recognized attempt moves on: correct notes turn green and wrong notes turn red. Unrelated pitches are ignored. It loops to the start of your selection. With no passage marked, it loops the full song. Pause stops practice."
   }
  }
 }

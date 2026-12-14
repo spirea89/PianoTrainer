@@ -738,3 +738,14 @@ do {
 } catch { check(false,"Calibration persistence: \(error)") }
 if failures > 0 { exit(1) }
 print("Passed pitch, chord recognition, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")
+
+var gradedLoop = SongPractice(notes:loopNotes)
+gradedLoop.start(selection:1...2,repeatPassage:true,advanceOnAttempt:true)
+for _ in 0..<4 { gradedLoop.hearPitches([90],quiet:false) }
+check(gradedLoop.position == 1 && gradedLoop.results.isEmpty, "Practice loop ignores distant noise")
+for _ in 0..<2 { gradedLoop.hearPitches([63],quiet:false) }
+check(gradedLoop.position == 2 && gradedLoop.stepGrades[1] == false, "Practice loop advances a nearby wrong attempt and marks it red")
+for _ in 0..<6 { gradedLoop.hearPitches([63],quiet:false) }
+check(gradedLoop.position == 2, "Held wrong attempt cannot advance practice again")
+for _ in 0..<2 { gradedLoop.hearPitches([64],quiet:false) }
+check(gradedLoop.completedLoops == 1 && gradedLoop.position == 1 && gradedLoop.status == .playing && gradedLoop.results.isEmpty, "Imperfect practice loops to selected start with fresh grades")

@@ -198,7 +198,7 @@ struct SongsView: View {
        .font(.callout).foregroundStyle(theme.accent)
      }
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
-     ContinuousSongStaff(song:song,hands:hands,results:practiceMode == .listenAndPlay ? practice.results : [:],grades:practiceMode == .listenAndPlay ? practice.stepGrades : [:],position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
+     ContinuousSongStaff(song:song,hands:hands,results:practice.results,grades:practice.stepGrades,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
      if !marking {
       SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
        strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn ? (audio.pitches != nil ? chordFeedback.strikeSerial : feedback.strikeSerial) : nil),
@@ -278,7 +278,7 @@ struct SongsView: View {
      Text("Only nearby mistakes count (within two semitones of an expected note). Distant pitches and octave errors are ignored.").font(.caption).foregroundStyle(.secondary)
      Divider()
      ListenView(showsButton:false)
-     Text("Play both hands together, or roll the keys with a small delay. Listen & play records each attempt; Practice only waits for correct keys. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
+     Text("Play both hands together, or roll the keys with a small delay. Both modes record nearby recognized attempts and ignore unrelated pitches. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
      }
     }.padding().padding(.bottom,30)
    }.pianoScreen().navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
@@ -587,7 +587,7 @@ struct SongsView: View {
   }
   lesson.start(mode:practiceMode)
   if practiceMode.loopsWithoutDemo {
-   practice.start(selection:selection,repeatPassage:true); beginListening(afterSound:wasPlayingSound)
+   practice.start(selection:selection,repeatPassage:true,advanceOnAttempt:true); beginListening(afterSound:wasPlayingSound)
   } else { demonstrate() }
  }
  private func demonstrate() {
