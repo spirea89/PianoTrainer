@@ -160,6 +160,11 @@ struct RootView: View {
    .toolbarBackground(theme.surface,for:.tabBar).toolbarBackground(.visible,for:.tabBar)
    .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:theme)
    .onChange(of:tab) { _, _ in audio.stop() }
+   .onAppear {
+    #if DEBUG
+    if CommandLine.arguments.contains("--verify-screen-awake") { PianoScreenAwake.verify() }
+    #endif
+   }
  }
 }
 struct ListenView: View {
@@ -322,6 +327,7 @@ struct CalibrationView: View {
    #endif
   }
   .onDisappear { visible = false; audio.stop(); readings = []; release = true }
+  .pianoKeepsScreenAwake(visible && active && audio.listening)
  }
  func advance() {
   readings = []; release = true
@@ -370,7 +376,8 @@ struct GameView: View {
      }
     }.padding()
    }.pianoScreen().navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
-  }.onAppear { visible = true; waitingForAttack = false; next() }
+  }.pianoKeepsScreenAwake(visible && audio.listening)
+   .onAppear { visible = true; waitingForAttack = false; next() }
    .onChange(of: audio.frame) { _, _ in
    guard visible else { return }
    let hz = audio.hz

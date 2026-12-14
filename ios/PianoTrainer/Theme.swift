@@ -202,3 +202,41 @@ struct PianoPrivacyView: View {
   }.pianoScreen()
  }
 }
+
+// Each visible activity owns a request, so one screen cannot release another's.
+@MainActor enum PianoScreenAwake {
+ private static var owners: Set<UUID> = []
+ static func set(_ enabled: Bool,owner: UUID) {
+  if enabled { owners.insert(owner) } else { owners.remove(owner) }
+  UIApplication.shared.isIdleTimerDisabled = !owners.isEmpty
+ }
+ #if DEBUG
+ static func verify() {
+  let first = UUID(), second = UUID()
+  set(true,owner:first)
+  precondition(UIApplication.shared.isIdleTimerDisabled,"Practice must prevent automatic screen lock")
+  set(true,owner:second); set(false,owner:first)
+  precondition(UIApplication.shared.isIdleTimerDisabled,"Another active screen must retain its request")
+  set(false,owner:second)
+  precondition(!UIApplication.shared.isIdleTimerDisabled,"Stopping all activities must restore automatic screen lock")
+  print("SCREEN AWAKE CHECK passed: active, overlapping activities, and restored Auto-Lock")
+ }
+ #endif
+}
+private struct PianoScreenAwakeModifier: ViewModifier {
+ @Environment(\.scenePhase) private var phase
+ @State private var owner = UUID()
+ let enabled: Bool
+ private var requested: Bool { enabled && phase == .active }
+ func body(content: Content) -> some View {
+  content
+   .onAppear { PianoScreenAwake.set(requested,owner:owner) }
+   .onChange(of:requested) { _, value in PianoScreenAwake.set(value,owner:owner) }
+   .onDisappear { PianoScreenAwake.set(false,owner:owner) }
+ }
+}
+extension View {
+ func pianoKeepsScreenAwake(_ enabled: Bool) -> some View {
+  modifier(PianoScreenAwakeModifier(enabled:enabled))
+ }
+}

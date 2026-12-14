@@ -233,3 +233,5 @@ Each remaining chord slot has its own neighborhood: a pitch near an already-answ
 Tests cover both single-/multi-pitch paths, radius boundaries, octave/distant rejection, independent hand neighborhoods, correct chords mixed with noise, practice-only feedback, and held-key protection across unrelated sound.
 
 Games and Songs keep longer guidance in collapsed info cards. Games keeps its microphone level and heard note visible. Calibration saves each measured key immediately; Begin calibration can refresh existing measurements without discarding skipped keys. Save/load errors are shown in Calibration.
+
+During active Games/calibration listening and Songs playback/practice (including the demonstration-to-listening handoff), the visible foreground screen disables automatic locking. Stopping, pausing, leaving the screen, or making the app inactive releases that activity's request. Manual locking and system interruptions remain under iOS control. Debug launch --verify-screen-awake checks the actual UIKit idle-timer flag, overlapping activity ownership and cleanup in the simulator.

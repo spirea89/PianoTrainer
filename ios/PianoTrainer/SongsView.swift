@@ -451,6 +451,7 @@ struct SongsView: View {
    #endif
   }
   .onDisappear { visible = false; pauseLesson() }
+  .pianoKeepsScreenAwake(visible && (hearing || lesson.phase == .demonstration || lesson.phase == .waitingForInput || (lesson.phase == .yourTurn && audio.listening)))
   .sheet(item:$editorDraft) { draft in
    SongEditorView(initial:draft,tempo:bpm,articulation:articulation,onApply:applyEditedSong).presentationDetents([.large])
   }

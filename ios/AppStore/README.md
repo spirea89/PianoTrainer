@@ -36,3 +36,9 @@ The 1024px opaque AppIcon is included in Assets.xcassets. PrivacyInfo.xcprivacy 
 - The user approved Apple's privacy declaration; Data Not Collected is published with the live policy URL.
 - Free pricing ($0.00 base price with zero-price equivalents across storefronts) confirmed in App Store Connect. Country availability is still unset; public release remains manual and the version is Prepare for Submission.
 - TestFlight group: https://appstoreconnect.apple.com/teams/2649601a-ef09-4d4b-904d-a8b41c04dbf1/apps/6847136060/testflight/groups/43a8adda-7ca1-486a-a1f4-4f93197bf27a/builds
+
+## Build 2
+
+Version 1.0.0 (2) adds the realistic grand piano icon and disables automatic screen locking during active foreground Games/calibration listening and Songs playback/practice. Pause/stop, navigation, inactive/background scenes, errors and interruption cleanup restore normal Auto-Lock. Manual locking remains possible. The screen-awake coordinator has an actual UIKit runtime verification via --verify-screen-awake in Debug.
+
+The owner reported a successful real-piano test of build 1 except for automatic screen locking. TestFlight exposes installations/sessions/crashes and manually submitted feedback; the app does not record piano audio, played-note history or a test checklist.
