@@ -1,0 +1,74 @@
+[
+  {
+    "source": "29DE5DCF-668A-4E00-8561-18A588A732DC.PNG",
+    "file": "01-games-classic.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "selected",
+    "note": "Clearest full Games heading and target note."
+  },
+  {
+    "source": "4C9CC5D5-6AC8-4ED3-96BB-ADBB194A3BCD.PNG",
+    "file": "02-songs-kids.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Two staves visible, but lower labels overlap the floating tab bar."
+  },
+  {
+    "source": "9361A779-568C-4A80-8BE4-9DC18042F3AA.PNG",
+    "file": "03-calibration-kids.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "selected",
+    "note": "Clear keyboard-range controls; lower saved-tuning text falls behind tab bar."
+  },
+  {
+    "source": "0F9456F5-18AA-472A-BDE5-61C08021A98C.PNG",
+    "file": "04-themes-classic.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "selected",
+    "note": "Complete theme picker with Classic selected."
+  },
+  {
+    "source": "211DAB19-BB71-4F02-B889-615F6D8F2E7A.PNG",
+    "file": "05-themes-kids.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Complete theme picker, duplicates Classic theme composition."
+  },
+  {
+    "source": "1C8C5A22-D0BB-45DF-9C49-306C03C939F2.PNG",
+    "file": "06-song-controls.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Top of score is clipped by vertical scrolling; useful controls view but not a lead image."
+  },
+  {
+    "source": "9ADBC749-4791-448B-9431-3B6AA50B67E0.PNG",
+    "file": "07-games-kids.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Top of hero card clipped by scrolling."
+  },
+  {
+    "source": "66AC6D68-7CF3-4BFF-9618-40D3A1BD3204.PNG",
+    "file": "08-songs-classic.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Bottom of score partly obscured by tab bar."
+  },
+  {
+    "source": "DF1AC753-BE7F-48B8-BE33-BE0A64686429.PNG",
+    "file": "09-calibration-classic.png",
+    "width": 1170,
+    "height": 2532,
+    "status": "reserve",
+    "note": "Clear setup but duplicates Kids calibration composition."
+  }
+]
