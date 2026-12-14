@@ -6,7 +6,7 @@
   "secondaryCategory": "Music",
   "price": "Free",
   "version": "1.0.0",
-  "build": "2",
+  "build": "3",
   "bundleIdentifier": "com.spirea.PianoTrainer",
   "sku": "pianotrainer-ios-001",
   "keywords": "piano,practice,notes,music,keyboard,solfege,sight reading,songs,beginner",

@@ -45,3 +45,7 @@ The owner reported a successful real-piano test of build 1 except for automatic 
 
 Build 2 export/upload succeeded; Apple reports Binary State Validated. The screen-awake UIKit runtime check passed. The owner install of build 1 is visible in TestFlight; detailed session/crash/feedback metrics had not populated when checked.
 Build 2 is now assigned to PianoTrainer testing (one existing owner tester); App Store Connect shows Testing. The owner can update through TestFlight and verify no automatic locking during practice beyond the normal device Auto-Lock interval.
+
+## Build 3
+
+Version 1.0.0 (3) changes the photo transcription prompt to request complete inline JSON in one fenced json code block with ChatGPT’s Copy button, instead of a downloadable file. In-app instructions now lead directly to Paste JSON → Paste → Review. Includes the build 2 screen-awake fix and realistic piano icon. Signed Release archive succeeded; import regression and simulator build checks passed before packaging.
