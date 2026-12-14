@@ -14,12 +14,27 @@ struct Key: Identifiable, Equatable {
 }
 
 @MainActor final class Session: ObservableObject {
- @Published var low = 48
- @Published var high = 84
- @Published var tuning: [Int: Double] = [:]
+ @Published var low = 48 { didSet { persist() } }
+ @Published var high = 84 { didSet { persist() } }
+ @Published var tuning: [Int: Double] = [:] { didSet { persist() } }
  @Published var stars = 0
+ @Published var calibrationError: String?
+ private let store = CalibrationStore.local
+ private var canSave = false
+ init() {
+  do {
+   if let saved = try store.load() { low = saved.low; high = saved.high; tuning = saved.tuning }
+   canSave = true
+  } catch { calibrationError = "Saved calibration could not be opened. Standard tuning is in use. Reset calibration to replace the saved file." }
+ }
  var keys: [Key] { (low...max(low,high)).map { Key(midi: $0) } }
- func clear() { tuning = [:]; stars = 0 }
+ func clear() { canSave = true; tuning = [:]; stars = 0 }
+ private func persist() {
+  guard canSave, low <= high else { return }
+  do { try store.save(.init(low:low,high:high,tuning:tuning)); calibrationError = nil }
+  catch { calibrationError = "Calibration could not be saved. It will work for this session: \(error.localizedDescription)" }
+ }
+
 }
 
 
@@ -111,7 +126,7 @@ struct Key: Identifiable, Equatable {
     .onChange(of: phase) { _, value in
      // The microphone permission prompt temporarily makes the scene inactive.
      // Do not cancel the pending start request while the parent answers it.
-     if value == .background { audio.stop(); session.clear() }
+     if value == .background { audio.stop(); session.stars = 0 }
     }
   }
  }
@@ -150,10 +165,11 @@ struct RootView: View {
 struct ListenView: View {
  @Environment(\.pianoTheme) private var theme
  var showsButton = true
+ var compact = false
  @EnvironmentObject var audio: Listener
  var body: some View {
   VStack(spacing: 12) {
-   Text(audio.message).font(.callout).foregroundStyle(.secondary)
+   if !compact || !audio.listening { Text(audio.message).font(.callout).foregroundStyle(.secondary) }
    if showsButton {
    Button(audio.listening ? "Stop listening" : "Start listening") {
     if audio.listening { audio.stop() } else { Task { await audio.start() } }
@@ -175,8 +191,8 @@ struct ListenView: View {
      .animation(.linear(duration: 0.1), value: audio.inputDB)
      .accessibilityLabel("Microphone level")
      .accessibilityValue(audio.listening ? "\(Int(audio.inputDB)) decibels" : "Off")
-    Text(inputStatus).font(.caption).foregroundStyle(.secondary)
-    if audio.listening && !audio.inputName.isEmpty {
+    if !compact { Text(inputStatus).font(.caption).foregroundStyle(.secondary) }
+    if !compact && audio.listening && !audio.inputName.isEmpty {
      Text("Input: \(audio.inputName)").font(.caption2).foregroundStyle(.secondary)
     }
    }.padding().background(theme.wash.opacity(0.6),in:RoundedRectangle(cornerRadius:theme == .kids ? 18 : 10))
@@ -236,7 +252,7 @@ struct CalibrationView: View {
  @Environment(\.pianoTheme) private var theme
  @EnvironmentObject var session: Session
  @EnvironmentObject var audio: Listener
- @State private var octaves = 3
+ private var octaves: Int { max(1,min(7,(session.high-session.low)/12)) }
  @State private var active = false
  @State private var visible = false
  @State private var index = 0
@@ -252,17 +268,16 @@ struct CalibrationView: View {
      if !active {
       VStack(alignment:.leading,spacing:16) {
        Text("Choose your keyboard").font(.headline)
-      Stepper("Octaves: \(octaves)", value: $octaves, in: 1...7)
-       .onChange(of: octaves) { _, n in session.high = min(108,session.low+n*12); session.clear() }
+      Stepper("Octaves: \(octaves)", value: Binding(get:{ octaves },set:{ session.high = min(108,session.low+$0*12) }), in: 1...7)
       Picker("Lowest key", selection: $session.low) {
        ForEach(21...96, id: \.self) { Text(Key(midi: $0).practiceName).tag($0) }
-      }.onChange(of: session.low) { _, n in if session.high < n { session.high = n }; session.clear() }
+      }.onChange(of: session.low) { _, n in if session.high < n { session.high = n } }
       Picker("Highest key", selection: $session.high) {
        ForEach(session.low...108, id: \.self) { Text(Key(midi: $0).practiceName).tag($0) }
-      }.onChange(of: session.high) { _, _ in session.clear() }
-      Button("Full 88-key piano (la 0–do 8)") { session.low = 21; session.high = 108; session.clear() }
+      }
+      Button("Full 88-key piano (la 0–do 8)") { session.low = 21; session.high = 108 }
       Text("Confirm the end keys: octave count alone does not determine your piano’s range.").font(.caption)
-      Button("Begin calibration") { session.clear(); index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(PianoPrimaryButton())
+      Button("Begin calibration") { index = 0; readings = []; release = false; active = true; feedback = "Press the highlighted key." }.buttonStyle(PianoPrimaryButton())
       }.pianoCard()
      } else {
       VStack(alignment:.leading,spacing:16) {
@@ -279,8 +294,9 @@ struct CalibrationView: View {
       }.pianoCard()
      }
      PianoStatus(text:feedback,symbol:"pianokeys")
-     Text("Calibration is kept for this session. \(session.tuning.count) of \(session.keys.count) keys calibrated. Other keys use standard tuning.").font(.callout)
-     Button("Clear session data", role: .destructive) { active = false; audio.stop(); session.clear(); feedback = "Session cleared." }
+     Text("Calibration is saved on this iPhone and used in Games and Songs. \(session.keys.filter { session.tuning[$0.midi] != nil }.count) of \(session.keys.count) keys calibrated. Other keys use standard tuning.").font(.callout)
+     if let error = session.calibrationError { Text(error).font(.callout).foregroundStyle(.red) }
+     Button("Reset saved calibration", role: .destructive) { active = false; audio.stop(); session.clear(); feedback = "Calibration reset. Standard tuning is in use." }
     }.padding()
    }.pianoScreen().navigationTitle("Calibration").navigationBarTitleDisplayMode(.inline)
   }.onChange(of: audio.frame) { _, _ in
@@ -346,8 +362,12 @@ struct GameView: View {
       Text("\(target.solfege) · \(target.name)").font(theme.title).foregroundStyle(theme.accent)
      }.pianoCard()
      PianoStatus(text:feedback,symbol:theme == .kids ? "sparkles" : "music.note")
-     ListenView(showsButton:false).pianoCard()
-     Text("Play the next displayed note when you see it. Calibrate first if your piano needs tuning adjustments.").font(.callout).foregroundStyle(.secondary)
+     ListenView(showsButton:false,compact:true).pianoCard()
+     PianoInfoBox(title:"How to play & tips") {
+      Text("Play the displayed note, then release the key. A correct note earns a star and moves to the next note. Use Next note to skip.")
+      Text("Calibrate in the Calibration tab if your piano needs tuning adjustments. Saved calibration is used automatically; other keys use standard tuning.")
+      Text("If the volume bar stays low, move the iPhone closer to the piano. For microphone access, check Settings → Privacy & Security → Microphone.")
+     }
     }.padding()
    }.pianoScreen().navigationTitle("Games").navigationBarTitleDisplayMode(.inline)
   }.onAppear { visible = true; waitingForAttack = false; next() }

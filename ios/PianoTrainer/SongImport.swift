@@ -195,8 +195,8 @@ enum SongFile {
 }
 
 
-// Only the song library is persisted. Microphone samples, calibration, and
-// practice progress never enter this archive. The file is local and excluded
+// Microphone samples, calibration, and practice progress never enter this
+// song archive. Calibration is saved separately on this device. The file is local and excluded
 // from device backup; it can be removed by deleting the app.
 struct SongLibraryStore {
  let url: URL
@@ -246,5 +246,47 @@ struct SongLibraryStore {
     throw SongImportError(message:"Invalid saved song order. The original file has been preserved.")
    }
   }
+ }
+}
+
+// A separate local archive keeps piano tuning out of exported song files.
+struct CalibrationStore {
+ struct Snapshot: Codable, Equatable {
+  var low: Int
+  var high: Int
+  var tuning: [Int:Double]
+ }
+ let url: URL
+ private struct Archive: Codable { let version: Int; let calibration: Snapshot }
+ static var local: CalibrationStore {
+  let base = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+  return CalibrationStore(url:base.appendingPathComponent("PianoTrainer",isDirectory:true).appendingPathComponent("calibration.json"))
+ }
+ func load() throws -> Snapshot? {
+  guard FileManager.default.fileExists(atPath:url.path) else { return nil }
+  guard try (url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0) <= 65536 else { throw invalid }
+  let archive = try JSONDecoder().decode(Archive.self,from:Data(contentsOf:url))
+  guard archive.version == 1 else { throw invalid }
+  try validate(archive.calibration)
+  return archive.calibration
+ }
+ func save(_ calibration: Snapshot) throws {
+  try validate(calibration)
+  let data = try JSONEncoder().encode(Archive(version:1,calibration:calibration))
+  var directory = url.deletingLastPathComponent()
+  try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+  var values = URLResourceValues(); values.isExcludedFromBackup = true
+  try directory.setResourceValues(values)
+  try data.write(to:url,options:.atomic)
+  var file = url; try? file.setResourceValues(values)
+ }
+ private var invalid: SongImportError { SongImportError(message:"Invalid saved piano calibration.") }
+ private func validate(_ value: Snapshot) throws {
+  guard (21...96).contains(value.low), (value.low...108).contains(value.high),
+        value.tuning.allSatisfy({ midi,hz in
+         guard (21...108).contains(midi), hz.isFinite, hz > 0 else { return false }
+         let standard = 440 * pow(2,Double(midi-69)/12)
+         return abs(1200*log2(hz/standard)) <= 100
+        }) else { throw invalid }
  }
 }

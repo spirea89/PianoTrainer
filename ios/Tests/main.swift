@@ -720,5 +720,21 @@ for path in CommandLine.arguments.dropFirst() where path.hasSuffix(".json") {
  do { let imported = try SongFile.decode(Data(contentsOf:URL(fileURLWithPath:path))); check(!imported.song.playback.isEmpty, "Example import: \(path)") }
  catch { check(false, "Example import failed: \(error)") }
 }
+do {
+ let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+ defer { try? FileManager.default.removeItem(at:folder) }
+ let store = CalibrationStore(url:folder.appendingPathComponent("calibration.json"))
+ check(try store.load() == nil,"Absent calibration uses standard tuning")
+ let saved = CalibrationStore.Snapshot(low:21,high:108,tuning:[60:263.2,69:441])
+ try store.save(saved)
+ check(try CalibrationStore(url:store.url).load() == saved,"Calibration and keyboard range survive reopening")
+ do { try store.save(.init(low:48,high:84,tuning:[60:440])); check(false,"Reject wrong-key calibration") } catch {}
+ check(try store.load() == saved,"Invalid tuning does not overwrite calibration")
+ try store.save(.init(low:48,high:84,tuning:[:]))
+ check(try store.load()?.tuning.isEmpty == true,"Reset restores standard tuning")
+ try Data("broken".utf8).write(to:store.url)
+ do { _ = try store.load(); check(false,"Report damaged calibration") } catch {}
+ check(try String(contentsOf:store.url,encoding:.utf8) == "broken","Preserve damaged archive")
+} catch { check(false,"Calibration persistence: \(error)") }
 if failures > 0 { exit(1) }
 print("Passed pitch, chord recognition, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")

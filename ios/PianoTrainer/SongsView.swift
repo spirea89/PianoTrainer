@@ -128,7 +128,6 @@ struct SongsView: View {
  @State private var requestingAudio = false
  @State private var operation = UUID()
  @State private var visible = false
- @State private var showMicrophone = false
  private var range: Range<Int> { SongPassage.range(selection,count:song.playback.count) }
  private var hearing: Bool { player.isPlaying || player.isPreparing }
  private var cursor: Int { player.position ?? (lesson.phase == .demonstration ? range.lowerBound : practice.position) }
@@ -274,10 +273,13 @@ struct SongsView: View {
       }.font(.caption)
      }
      }
+     PianoInfoBox(title:"Practice info & tips") {
      Text(practiceMode.instructions).font(.callout).foregroundStyle(.secondary)
      Text("Only nearby mistakes count (within two semitones of an expected note). Distant pitches and octave errors are ignored.").font(.caption).foregroundStyle(.secondary)
-     DisclosureGroup("Microphone input",isExpanded:$showMicrophone) { ListenView(showsButton:false).padding(.top,8) }
+     Divider()
+     ListenView(showsButton:false)
      Text("Play both hands together, or roll the keys with a small delay. Listen & play records each attempt; Practice only waits for correct keys. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
+     }
     }.padding().padding(.bottom,30)
    }.pianoScreen().navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
     .toolbar {

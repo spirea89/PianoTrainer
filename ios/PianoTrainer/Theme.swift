@@ -165,3 +165,17 @@ struct AppearanceView: View {
   }.pianoScreen()
  }
 }
+
+struct PianoInfoBox<Content: View>: View {
+ @State private var expanded = false
+ let title: String
+ @ViewBuilder var content: () -> Content
+ var body: some View {
+  DisclosureGroup(isExpanded:$expanded) {
+   VStack(alignment:.leading,spacing:14) { content() }
+    .font(.callout).foregroundStyle(.secondary).padding(.top,12)
+    .frame(maxWidth:.infinity,alignment:.leading)
+  } label: { Label(title,systemImage:"info.circle").font(.headline) }
+   .pianoCard()
+ }
+}
