@@ -58,3 +58,9 @@ Version 1.0.0 (4) makes Practice only use the same nearby-attempt grading and no
 All nine owner screenshots are retained for the matching 1170 × 2532 iPhone slot, with three 1206 × 2622 iPhone screenshots and two iPad screenshots attached to the version draft. The owner confirmed distribution permission for the included arrangement and requested worldwide availability where Apple permits. Review contact details are kept only in Apple’s private review form.
 
 Build 4 finished processing and is assigned to PianoTrainer testing (Testing, one existing owner tester). App Store draft categories are Education and Music, calculated age rating 4+, with existing non-trader status. Availability is selected for 174 countries/regions; mainland China is excluded because its required Security Assessment and AI Generated or Synthetic Content information are missing. Add for Review was blocked by automatic approval review pending explicit permission to lift the earlier review hold. No submission or public release was performed.
+
+## Follow sheet — TestFlight 1.0.1 (5)
+
+The owner approved and released 1.0.0 (4) on December 17, 2026; Apple showed Ready for Distribution in 174 countries/regions.
+
+Version 1.0.1 (5) adds Songs > Practice mode > Follow sheet. It wraps the whole score into paper-style systems, supports both hands, and advances on detected notes/chords without pitch grading. Stable recognition, release/attack gating, and a 200 ms strike cooldown prevent held notes and rolled chords from consuming multiple steps. The selected passage or full song loops without demonstrations. Existing pitch-graded modes remain available. Model tests, simulator builds, and a simulator visual check passed; real-instrument testing is needed through TestFlight.
