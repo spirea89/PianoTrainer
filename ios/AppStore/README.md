@@ -64,3 +64,7 @@ Build 4 finished processing and is assigned to PianoTrainer testing (Testing, on
 The owner approved and released 1.0.0 (4) on December 17, 2026; Apple showed Ready for Distribution in 174 countries/regions.
 
 Version 1.0.1 (5) adds Songs > Practice mode > Follow sheet. It wraps the whole score into paper-style systems, supports both hands, and advances on detected notes/chords without pitch grading. Stable recognition, release/attack gating, and a 200 ms strike cooldown prevent held notes and rolled chords from consuming multiple steps. The selected passage or full song loops without demonstrations. Existing pitch-graded modes remain available. Model tests, simulator builds, and a simulator visual check passed; real-instrument testing is needed through TestFlight.
+
+## TestFlight 1.0.1 (6)
+
+Adds tap-to-restart in Follow sheet: a tapped step becomes the new practice/loop start while retaining the selected end. Active listening continues; paused practice resumes from the tapped note. Practice modes now use prominent cards with icons, brief descriptions, and a selected state. Model regression tests, simulator builds, and a simulator visual check passed before packaging.
