@@ -68,3 +68,5 @@ Version 1.0.1 (5) adds Songs > Practice mode > Follow sheet. It wraps the whole 
 ## TestFlight 1.0.1 (6)
 
 Adds tap-to-restart in Follow sheet: a tapped step becomes the new practice/loop start while retaining the selected end. Active listening continues; paused practice resumes from the tapped note. Practice modes now use prominent cards with icons, brief descriptions, and a selected state. Model regression tests, simulator builds, and a simulator visual check passed before packaging.
+
+Version 1.0.1 (6) finished processing and is Testing in the existing internal group. The owner confirmed it works as expected and authorized submission as an update. Submitted to Apple on December 19, 2026; App Store Connect confirmed “1 Item Submitted.” Submission: https://appstoreconnect.apple.com/apps/6847136060/distribution/reviewsubmissions/details/2e8264e4-1854-4ea3-a2df-ae7471bc0037 . Existing screenshots and private review contact were inherited; description, release notes, and review instructions were updated. Manual release and keeping the existing rating remain selected.
