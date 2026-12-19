@@ -113,6 +113,7 @@ struct SongsView: View {
  @State private var lesson = SongLesson()
  @State private var practiceMode: SongPracticeMode = .listenAndPlay
  @State private var lessonError: String?
+ @State private var followDetector = SheetFollowDetector()
  @State private var feedback = PracticeKeyFeedback()
  @State private var chordFeedback = ChordKeyFeedback()
  @State private var heardRange: Set<Int> = []
@@ -145,6 +146,7 @@ struct SongsView: View {
  }
  var body: some View {
   NavigationStack {
+   ScrollViewReader { page in
    ScrollView {
     VStack(alignment: .leading, spacing: 16) {
      if library.count > 1 {
@@ -198,8 +200,10 @@ struct SongsView: View {
        .font(.callout).foregroundStyle(theme.accent)
      }
      if let markerMessage { Text(markerMessage).font(.caption).foregroundStyle(.orange) }
+     if practiceMode != .followSheet || marking {
      ContinuousSongStaff(song:song,hands:hands,results:practice.results,grades:practice.stepGrades,position:cursor,wrong:hearing ? nil : practice.wrongMidi,selection:selection,pendingStart:firstMark,marking:marking,following:hearing || practice.status == .playing,followRequest:followRequest,onMark:mark,onMoveStart:moveStart,onMoveEnd:moveEnd,onEditBegan:stopAndReset)
-     if !marking {
+     }
+     if !marking && practiceMode != .followSheet {
       SongPianoKeyboard(layout:SongKeyboardLayout(notes:song.playback,extraMIDIs:Array(heardRange)),pressed:keyboardKeys,
        strike:player.isPlaying ? player.strikeSerial : (lesson.phase == .yourTurn ? (audio.pitches != nil ? chordFeedback.strikeSerial : feedback.strikeSerial) : nil),
        currentMidi:player.isPlaying ? player.position.flatMap { song.playback.indices.contains($0) ? song.playback[$0].midi : nil } : feedback.note?.midi,
@@ -207,7 +211,7 @@ struct SongsView: View {
      }
      Picker("Practice mode",selection:$practiceMode) {
       ForEach(SongPracticeMode.allCases,id: \.self) { Text($0.rawValue).tag($0) }
-     }.pickerStyle(.segmented).disabled(marking || requestingAudio)
+     }.pickerStyle(.menu).disabled(marking || requestingAudio)
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { pauseLesson() }
@@ -261,6 +265,9 @@ struct SongsView: View {
        }
       }.font(.headline)
      }
+     if practiceMode == .followSheet && !marking {
+      FullSongSheet(song:song,hands:hands,position:cursor,selection:selection).id("follow-sheet")
+     }
      if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
      Text("\(practice.notesCompleted) of \(practice.range.count) steps completed · Rounds: \(lesson.completedRounds)").font(.caption).monospacedDigit()
@@ -275,12 +282,23 @@ struct SongsView: View {
      }
      PianoInfoBox(title:"Practice info & tips") {
      Text(practiceMode.instructions).font(.callout).foregroundStyle(.secondary)
-     Text("Only nearby mistakes count (within two semitones of an expected note). Distant pitches and octave errors are ignored.").font(.caption).foregroundStyle(.secondary)
+     if practiceMode != .followSheet { Text("Only nearby mistakes count (within two semitones of an expected note). Distant pitches and octave errors are ignored.").font(.caption).foregroundStyle(.secondary) }
      Divider()
      ListenView(showsButton:false)
-     Text("Play both hands together, or roll the keys with a small delay. Both modes record nearby recognized attempts and ignore unrelated pitches. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
+     Text("Play both hands together, or roll the keys with a small delay. Listen & play and Practice only record nearby recognized attempts and ignore unrelated pitches. Follow sheet advances on any detected note without grading. Quieter notes may need another strike. Repeated keys need release or a fresh strike.").font(.caption).foregroundStyle(.secondary)
      }
     }.padding().padding(.bottom,30)
+   }
+   .onChange(of:lesson.phase) { _, phase in
+    if practiceMode == .followSheet && phase == .yourTurn { page.scrollTo("follow-sheet",anchor:.top) }
+   }
+   #if DEBUG
+   .onChange(of:practiceMode) { _, mode in
+    if mode == .followSheet && CommandLine.arguments.contains("--preview-follow-sheet") {
+     Task { try? await Task.sleep(for:.milliseconds(200)); page.scrollTo("follow-sheet",anchor:.top) }
+    }
+   }
+   #endif
    }.pianoScreen().navigationTitle("Songs").navigationBarTitleDisplayMode(.inline)
     .toolbar {
      ToolbarItem(placement:.topBarLeading) {
@@ -299,7 +317,14 @@ struct SongsView: View {
    guard visible && !hearing && audio.listening && lesson.phase == .yourTurn else { return }
    let previousLoops = practice.completedLoops
    var accepted: Bool
-   if let pitches = audio.pitches {
+   if practiceMode == .followSheet {
+    var detected = audio.pitches ?? []
+    if detected.isEmpty, let hz = audio.hz, hz.isFinite, hz > 0 {
+     let midi = Int((69+12*log2(hz/440)).rounded())
+     if (21...108).contains(midi) { detected.insert(midi) }
+    }
+    accepted = followDetector.observe(pitches:detected,quiet:audio.quiet,attack:audio.attack,time:ProcessInfo.processInfo.systemUptime) && practice.followStrike()
+   } else if let pitches = audio.pitches {
     let relevant = practice.relevantPitches(pitches)
     chordFeedback.observe(relevant,expected:practice.feedbackTargets,quiet:audio.quiet,attack:audio.attack)
     heardRange.formUnion(relevant)
@@ -344,6 +369,7 @@ struct SongsView: View {
    visible = true
    if !libraryLoaded { loadLibrary() }
    #if DEBUG
+   if CommandLine.arguments.contains("--preview-follow-sheet") { practiceMode = .followSheet }
    if CommandLine.arguments.contains("--verify-song-editing") {
     var edited = SongDraft(song:song); edited.update(0,midi:64,beats:0.5)
     editingIndex = 0; try? applyEditedSong(edited.song())
@@ -573,10 +599,11 @@ struct SongsView: View {
  }
  private func stopAndReset() {
   operation = UUID(); requestingAudio = false; lesson = SongLesson(); lessonError = nil; feedback.clear(); chordFeedback.clear(); heardRange = []
+  followDetector.reset()
   player.stop(); audio.stop(); practice = SongPractice(notes:song.playback,selection:selection,hands:hands)
  }
  private func pauseLesson() {
-  operation = UUID(); requestingAudio = false; lesson.pause(); practice.pause(); feedback.clear(); chordFeedback.clear()
+  operation = UUID(); requestingAudio = false; followDetector.reset(requireRelease:true); lesson.pause(); practice.pause(); feedback.clear(); chordFeedback.clear()
   player.stop(); audio.stop()
  }
  private func start() {
@@ -587,7 +614,7 @@ struct SongsView: View {
   }
   lesson.start(mode:practiceMode)
   if practiceMode.loopsWithoutDemo {
-   practice.start(selection:selection,repeatPassage:true,advanceOnAttempt:true); beginListening(afterSound:wasPlayingSound)
+   practice.start(selection:selection,repeatPassage:true,advanceOnAttempt:practiceMode != .followSheet); beginListening(afterSound:wasPlayingSound)
   } else { demonstrate() }
  }
  private func demonstrate() {
@@ -1002,5 +1029,69 @@ private struct SongPianoKeyboard: View {
   .accessibilityElement(children:.ignore)
   .accessibilityLabel(Key(midi:midi).practiceName(in:keySignature))
   .accessibilityValue(down ? "Pressed" : "Released")
+ }
+}
+
+// A vertically scrolling page of systems, with no horizontal score scrolling.
+private struct FullSongSheet: View {
+ @Environment(\.pianoTheme) private var theme
+ let song: PracticeSong
+ let hands: SongHands
+ let position: Int
+ let selection: ClosedRange<Int>?
+ @State private var pageWidth = 350.0
+ private var systemWidth: Double { max(pageWidth,780) }
+ private var sheetScale: Double { pageWidth/systemWidth }
+ private var rows: [Range<Int>] {
+  SongSheetRows.make(notes:song.playback,measureEnds:Set(song.measures.compactMap { $0.notes.last?.id }),width:systemWidth)
+ }
+ var body: some View {
+  VStack(spacing:18) {
+   Text(song.title).font(.headline).padding(.top,12)
+   ForEach(Array(rows.enumerated()),id:\.offset) { _, row in
+    let notes = Array(song.playback[row])
+    let score = SongScoreLayout(notes:notes,key:song.keySignature,grandStaff:song.usesGrandStaff,leftClef:song.effectiveLeftClef)
+    Canvas { context,physicalSize in
+     context.scaleBy(x:sheetScale,y:sheetScale)
+     let size = CGSize(width:systemWidth,height:score.height-12)
+     let header = 100.0
+     let slot = (size.width-header-14)/Double(max(1,row.count))
+     let xFor: (Int) -> Double = { header+Double($0-row.lowerBound)*slot+slot/2 }
+     let ends = Set(song.measures.compactMap { $0.notes.last?.id })
+     let rests = Dictionary(uniqueKeysWithValues:song.measures.filter { $0.rest > 0 }.compactMap { bar in bar.notes.last.map { ($0.id,bar.rest) } })
+     let annotations = SongNotation.toneAccidentals(measures:song.measures,key:song.keySignature)
+     score.drawStaff(context,width:size.width,key:song.keySignature,meter:song.beatsPerBar)
+     for index in row {
+      let x = xFor(index)
+      if index == position {
+       context.fill(Path(roundedRect:CGRect(x:x-slot/2,y:4,width:slot,height:size.height-8),cornerRadius:6),with:.color(theme.accent.opacity(0.18)))
+      }
+     }
+     // Build symbols per system so a held note is shown again after a line break.
+     for symbol in SongNotation.staffSymbols(notes:notes,measureEnds:ends,trailingRests:rests) {
+      let index = row.lowerBound+symbol.step
+      let note = song.playback[index]
+      score.drawSymbol(context,symbol:symbol,x:xFor(index),previousX:symbol.tieFromStep.map { xFor(row.lowerBound+$0) },key:song.keySignature,dim:!(selection?.overlaps(index...(row.lowerBound+symbol.lastStep)) ?? true),annotation:symbol.midi.flatMap { annotations[note.id]?[$0] },hands:hands)
+     }
+     for index in row {
+      let note = song.playback[index], x = xFor(index)
+      score.drawSharedRest(context,beats:note.restBefore,x:x-slot*0.35)
+      if let rest = rests[note.id] { score.drawSharedRest(context,beats:rest,x:x+slot*0.3) }
+      if ends.contains(note.id) || index == row.upperBound-1 { score.drawBar(context,x:x+slot/2) }
+      context.draw(Text(note.syllable).font(.system(size:11)),at:CGPoint(x:x,y:size.height-20))
+     }
+    }
+    .frame(height:(score.height-12)*sheetScale)
+    .accessibilityElement(children:.ignore)
+    .accessibilityLabel("Music sheet, steps \(row.lowerBound+1) to \(row.upperBound)")
+    .accessibilityValue(row.contains(position) ? "Highlighted step \(position+1): \(song.playback[position].tones.map { Key(midi:$0.midi).practiceName(in:song.keySignature) }.joined(separator:", "))" : "")
+   }
+  }
+  .padding(.horizontal,8).padding(.bottom,12)
+  .background(theme.paper,in:RoundedRectangle(cornerRadius:18))
+  .background(GeometryReader { geometry in
+   Color.clear.onAppear { pageWidth = geometry.size.width-16 }
+    .onChange(of:geometry.size.width) { _, width in pageWidth = width-16 }
+  })
  }
 }

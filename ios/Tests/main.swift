@@ -615,7 +615,7 @@ check(singleChordLoop.completedLoops == 2, "Fresh strike completes another singl
 practiceOnlyLesson.start(mode:.listenAndPlay)
 check(practiceOnlyLesson.phase == .demonstration && practiceOnlyLesson.completedRounds == 0, "Switching back to Listen & play restores demonstration-first behavior")
 
-check(SongPracticeMode.allCases == [.listenAndPlay,.practiceOnly], "Only the two useful practice modes remain")
+check(SongPracticeMode.allCases == [.listenAndPlay,.practiceOnly,.followSheet], "Song modes include pitch-independent sheet following")
 var review = SongPractice(notes:loopNotes)
 review.start(selection:1...2,advanceOnAttempt:true)
 review.hear(nil,quiet:true,tuning:[:]); review.hear(nil,quiet:false,tuning:[:])
@@ -736,8 +736,7 @@ do {
  do { _ = try store.load(); check(false,"Report damaged calibration") } catch {}
  check(try String(contentsOf:store.url,encoding:.utf8) == "broken","Preserve damaged archive")
 } catch { check(false,"Calibration persistence: \(error)") }
-if failures > 0 { exit(1) }
-print("Passed pitch, chord recognition, streaming-buffer, microphone-level, score, song progression, passage, and playback checks")
+
 
 var gradedLoop = SongPractice(notes:loopNotes)
 gradedLoop.start(selection:1...2,repeatPassage:true,advanceOnAttempt:true)
@@ -749,3 +748,33 @@ for _ in 0..<6 { gradedLoop.hearPitches([63],quiet:false) }
 check(gradedLoop.position == 2, "Held wrong attempt cannot advance practice again")
 for _ in 0..<2 { gradedLoop.hearPitches([64],quiet:false) }
 check(gradedLoop.completedLoops == 1 && gradedLoop.position == 1 && gradedLoop.status == .playing && gradedLoop.results.isEmpty, "Imperfect practice loops to selected start with fresh grades")
+
+var sheetDetector = SheetFollowDetector()
+check(!sheetDetector.observe(pitches:[90],quiet:false,attack:true,time:0), "Sheet following ignores a single unstable frame")
+check(sheetDetector.observe(pitches:[90],quiet:false,attack:false,time:0.03), "Any stable pitch counts, even far from the score")
+for i in 1...20 { check(!sheetDetector.observe(pitches:[90],quiet:false,attack:false,time:0.03+Double(i)*0.03), "Sustained note cannot run through sheet") }
+sheetDetector.reset()
+_ = sheetDetector.observe(pitches:[90],quiet:false,attack:true,time:0.60)
+_ = sheetDetector.observe(pitches:[90],quiet:false,attack:false,time:0.63)
+check(!sheetDetector.observe(pitches:[48,90],quiet:false,attack:true,time:0.68), "Rolled chord starts within the same strike")
+check(!sheetDetector.observe(pitches:[48,90],quiet:false,attack:false,time:0.9), "Rolled chord does not become an extra step after cooldown")
+check(sheetDetector.observe(pitches:[48,90],quiet:false,attack:true,time:1.0), "Fresh strike of the same chord advances once")
+_ = sheetDetector.observe(pitches:[],quiet:true,attack:false,time:1.1)
+_ = sheetDetector.observe(pitches:[60],quiet:false,attack:false,time:1.3)
+check(sheetDetector.observe(pitches:[60],quiet:false,attack:false,time:1.33), "A released and replayed key advances")
+sheetDetector.reset(requireRelease:true)
+for i in 0..<4 { check(!sheetDetector.observe(pitches:[60],quiet:false,attack:false,time:2+Double(i)*0.03), "Resume does not count a held note") }
+var sheetPractice = SongPractice(notes:twoHands.playback)
+sheetPractice.start(selection:0...0,repeatPassage:true)
+check(sheetPractice.followStrike() && sheetPractice.completedLoops == 1 && sheetPractice.results.isEmpty, "One chord strike follows the whole step without grading")
+sheetPractice.pause()
+check(!sheetPractice.followStrike(), "Paused sheet ignores strikes")
+let sheetRows = SongSheetRows.make(notes:loopNotes,measureEnds:[],width:310)
+check(sheetRows.flatMap { Array($0) } == Array(loopNotes.indices), "Wrapped sheet includes every step exactly once")
+check(SongSheetRows.make(notes:[],measureEnds:[],width:0).isEmpty, "Empty sheet has no systems")
+var followLesson = SongLesson(); followLesson.start(mode:.followSheet)
+check(followLesson.phase == .waitingForInput, "Follow sheet begins directly with microphone input")
+followLesson.microphoneStarted()
+check(!followLesson.partCompleted() && followLesson.phase == .yourTurn, "Follow sheet loops without a demonstration")
+if failures > 0 { exit(1) }
+print("Passed pitch, chord, score, practice, persistence, and full-sheet following checks")

@@ -372,6 +372,12 @@ struct SongPractice {
   chordStable = [:]; blockedPitches = []; absentFrames = [:]
   skipInactive()
  }
+ // Following consumes one written step without recording correct/incorrect answers.
+ @discardableResult mutating func followStrike() -> Bool {
+  guard status == .playing else { return false }
+  acceptedPitches.formUnion(remainingTones.map(\.midi))
+  return finishAnswer()
+ }
  mutating func pause() {
   guard status == .playing else { return }
   if let candidate { blockedPitches.insert(candidate) }
@@ -494,11 +500,12 @@ struct SongKeyboardLayout {
 }
 
 enum SongPracticeMode: String, CaseIterable {
- case listenAndPlay = "Listen & play", practiceOnly = "Practice only"
- var loopsWithoutDemo: Bool { self == .practiceOnly }
+ case listenAndPlay = "Listen & play", practiceOnly = "Practice only", followSheet = "Follow sheet"
+ var loopsWithoutDemo: Bool { self != .listenAndPlay }
  var instructions: String {
   switch self {
   case .listenAndPlay: return "The app plays once, then you play once. Each nearby recognized attempt moves on: correct notes stay green and wrong notes stay red. Review the whole passage during the next demonstration, then try for all green."
+  case .followSheet: return "Follow the whole song like a paper music sheet. Each detected note or chord moves the highlight to the next step, whatever pitch you play. Held keys do not keep advancing. There is no pitch grading. The selected passage loops; with no selection, the full song loops."
   case .practiceOnly: return "Practice only listens to you. Each nearby recognized attempt moves on: correct notes turn green and wrong notes turn red. Unrelated pitches are ignored. It loops to the start of your selection. With no passage marked, it loops the full song. Pause stops practice."
   }
  }
@@ -774,5 +781,46 @@ struct ChordKeyFeedback {
   let held = attack ? Set<Int>() : pitches.intersection(heard)
   correct = correct.intersection(held).union(heard.intersection(expected))
   pitches = heard
+ }
+}
+
+// Pitch-independent strike gate. Stability rejects isolated detections; the
+// cooldown groups rolled chord tones and attack/analysis delays into one step.
+struct SheetFollowDetector {
+ private var candidate: Set<Int> = []
+ private var stable = 0
+ private var latched: Set<Int> = []
+ private var armed = true
+ private var pendingAttack = false
+ private var lastStrike = -Double.infinity
+ mutating func reset(requireRelease: Bool = false) {
+  self = Self(); armed = !requireRelease
+ }
+ mutating func observe(pitches: Set<Int>, quiet: Bool, attack: Bool, time: Double) -> Bool {
+  if quiet { candidate = []; stable = 0; armed = true; pendingAttack = false; latched = []; return false }
+  pendingAttack = pendingAttack || (attack && time-lastStrike >= 0.20)
+  guard !pitches.isEmpty else { candidate = []; stable = 0; return false }
+  if pitches == candidate { stable += 1 } else { candidate = pitches; stable = 1 }
+  guard stable >= Recognition.matchingFrames, time-lastStrike >= 0.20 else { return false }
+  // A changed pitch can identify a legato strike; adding another chord tone
+  // while the first is still sounding cannot consume the next score step.
+  let changed = !latched.isEmpty && pitches.isDisjoint(with:latched)
+  guard armed || pendingAttack || changed else { return false }
+  armed = false; pendingAttack = false; latched = pitches; lastStrike = time
+  return true
+ }
+}
+
+// Prefer complete measures on a system, splitting only measures wider than it.
+enum SongSheetRows {
+ static func make(notes: [SheetNote], measureEnds: Set<Int>, width: Double) -> [Range<Int>] {
+  let capacity = max(1,Int((max(180,width)-114)/66))
+  var rows: [Range<Int>] = [], start = 0
+  while start < notes.count {
+   let limit = min(notes.count,start+capacity)
+   let end = limit == notes.count ? limit : ((start..<limit).last { measureEnds.contains(notes[$0].id) }.map { $0+1 } ?? limit)
+   rows.append(start..<end); start = end
+  }
+  return rows
  }
 }
