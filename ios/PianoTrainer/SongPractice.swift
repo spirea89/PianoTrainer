@@ -372,6 +372,13 @@ struct SongPractice {
   chordStable = [:]; blockedPitches = []; absentFrames = [:]
   skipInactive()
  }
+ // A tapped note becomes the new start, while the selected end is preserved.
+ @discardableResult mutating func restartFollowing(at index: Int, selection: ClosedRange<Int>? = nil) -> Bool {
+  let passage = SongPassage.range(selection,count:notes.count)
+  guard passage.contains(index) else { return false }
+  start(selection:index...(passage.upperBound-1),repeatPassage:true)
+  return true
+ }
  // Following consumes one written step without recording correct/incorrect answers.
  @discardableResult mutating func followStrike() -> Bool {
   guard status == .playing else { return false }
@@ -505,7 +512,7 @@ enum SongPracticeMode: String, CaseIterable {
  var instructions: String {
   switch self {
   case .listenAndPlay: return "The app plays once, then you play once. Each nearby recognized attempt moves on: correct notes stay green and wrong notes stay red. Review the whole passage during the next demonstration, then try for all green."
-  case .followSheet: return "Follow the whole song like a paper music sheet. Each detected note or chord moves the highlight to the next step, whatever pitch you play. Held keys do not keep advancing. There is no pitch grading. The selected passage loops; with no selection, the full song loops."
+  case .followSheet: return "Follow the whole song like a paper music sheet. Each detected note or chord moves the highlight to the next step, whatever pitch you play. Held keys do not keep advancing. Tap a note to restart from there. There is no pitch grading. The selected passage loops; with no selection, the full song loops."
   case .practiceOnly: return "Practice only listens to you. Each nearby recognized attempt moves on: correct notes turn green and wrong notes turn red. Unrelated pitches are ignored. It loops to the start of your selection. With no passage marked, it loops the full song. Pause stops practice."
   }
  }

@@ -162,6 +162,7 @@ struct SongsView: View {
      Picker("Hands to practice and hear",selection:$hands) {
       ForEach(SongHands.allCases,id: \.self) { Text($0.rawValue).tag($0) }
      }.pickerStyle(.segmented)
+     SongPracticeModePicker(selection:$practiceMode).disabled(marking || requestingAudio)
      if let libraryError {
       Text(libraryError).font(.callout).foregroundStyle(.red)
       if loadFailed { Button("Retry loading saved songs") { loadLibrary() } }
@@ -209,9 +210,6 @@ struct SongsView: View {
        currentMidi:player.isPlaying ? player.position.flatMap { song.playback.indices.contains($0) ? song.playback[$0].midi : nil } : feedback.note?.midi,
        correct:lesson.phase == .yourTurn ? (audio.pitches != nil ? chordFeedback.correct == chordFeedback.pitches : feedback.note?.correct) : nil,keySignature:song.keySignature,correctMIDIs:lesson.phase == .yourTurn && audio.pitches != nil ? chordFeedback.correct : nil)
      }
-     Picker("Practice mode",selection:$practiceMode) {
-      ForEach(SongPracticeMode.allCases,id: \.self) { Text($0.rawValue).tag($0) }
-     }.pickerStyle(.menu).disabled(marking || requestingAudio)
      HStack(spacing:12) {
       Button(hearing ? "Stop sound" : "Listen",systemImage:hearing ? "stop.fill" : "play.fill") {
        if hearing { pauseLesson() }
@@ -266,7 +264,7 @@ struct SongsView: View {
       }.font(.headline)
      }
      if practiceMode == .followSheet && !marking {
-      FullSongSheet(song:song,hands:hands,position:cursor,selection:selection).id("follow-sheet")
+      FullSongSheet(song:song,hands:hands,position:cursor,selection:selection,onRestart:restartFollowing).id("follow-sheet")
      }
      if !marking {
      ProgressView(value:Double(practice.notesCompleted),total:Double(max(1,practice.range.count)))
@@ -369,7 +367,7 @@ struct SongsView: View {
    visible = true
    if !libraryLoaded { loadLibrary() }
    #if DEBUG
-   if CommandLine.arguments.contains("--preview-follow-sheet") { practiceMode = .followSheet }
+   if CommandLine.arguments.contains("--preview-follow-sheet") || CommandLine.arguments.contains("--preview-practice-modes") { practiceMode = .followSheet }
    if CommandLine.arguments.contains("--verify-song-editing") {
     var edited = SongDraft(song:song); edited.update(0,midi:64,beats:0.5)
     editingIndex = 0; try? applyEditedSong(edited.song())
@@ -605,6 +603,19 @@ struct SongsView: View {
  private func pauseLesson() {
   operation = UUID(); requestingAudio = false; followDetector.reset(requireRelease:true); lesson.pause(); practice.pause(); feedback.clear(); chordFeedback.clear()
   player.stop(); audio.stop()
+ }
+ private func restartFollowing(_ index: Int) {
+  guard practiceMode == .followSheet, !requestingAudio, range.contains(index) else { return }
+  let wasListening = audio.listening && lesson.phase == .yourTurn
+  guard practice.restartFollowing(at:index,selection:selection) else { return }
+  followDetector.reset(requireRelease:true)
+  feedback.clear(); chordFeedback.clear(); heardRange = []; lessonError = nil
+  operation = UUID(); player.stop()
+  lesson.start(mode:.followSheet)
+  if wasListening { lesson.microphoneStarted() }
+  else {
+   audio.stop(); practice.pause(); lesson.pause()
+  }
  }
  private func start() {
   let wasPlayingSound = player.isPlaying || player.isPreparing
@@ -1039,6 +1050,7 @@ private struct FullSongSheet: View {
  let hands: SongHands
  let position: Int
  let selection: ClosedRange<Int>?
+ let onRestart: (Int) -> Void
  @State private var pageWidth = 350.0
  private var systemWidth: Double { max(pageWidth,780) }
  private var sheetScale: Double { pageWidth/systemWidth }
@@ -1048,6 +1060,7 @@ private struct FullSongSheet: View {
  var body: some View {
   VStack(spacing:18) {
    Text(song.title).font(.headline).padding(.top,12)
+   Label("Tap a note to start again from there",systemImage:"hand.tap").font(.caption).foregroundStyle(theme.accent)
    ForEach(Array(rows.enumerated()),id:\.offset) { _, row in
     let notes = Array(song.playback[row])
     let score = SongScoreLayout(notes:notes,key:song.keySignature,grandStaff:song.usesGrandStaff,leftClef:song.effectiveLeftClef)
@@ -1082,9 +1095,22 @@ private struct FullSongSheet: View {
      }
     }
     .frame(height:(score.height-12)*sheetScale)
-    .accessibilityElement(children:.ignore)
-    .accessibilityLabel("Music sheet, steps \(row.lowerBound+1) to \(row.upperBound)")
-    .accessibilityValue(row.contains(position) ? "Highlighted step \(position+1): \(song.playback[position].tones.map { Key(midi:$0.midi).practiceName(in:song.keySignature) }.joined(separator:", "))" : "")
+    .accessibilityHidden(true)
+    .overlay(alignment:.topLeading) {
+     HStack(spacing:0) {
+      Color.clear.frame(width:100*sheetScale).allowsHitTesting(false)
+      ForEach(row,id:\.self) { index in
+       Button { onRestart(index) } label: {
+        Color.clear.contentShape(Rectangle())
+       }.buttonStyle(.plain)
+        .disabled(!(selection?.contains(index) ?? true))
+        .accessibilityLabel("Step \(index+1): \(song.playback[index].tones.map { Key(midi:$0.midi).practiceName(in:song.keySignature) }.joined(separator:", "))")
+        .accessibilityValue(index == position ? "Current note" : "")
+        .accessibilityHint("Restart following from this note")
+      }
+      Color.clear.frame(width:14*sheetScale).allowsHitTesting(false)
+     }
+    }
    }
   }
   .padding(.horizontal,8).padding(.bottom,12)
@@ -1093,5 +1119,42 @@ private struct FullSongSheet: View {
    Color.clear.onAppear { pageWidth = geometry.size.width-16 }
     .onChange(of:geometry.size.width) { _, width in pageWidth = width-16 }
   })
+ }
+}
+
+
+private struct SongPracticeModePicker: View {
+ @Environment(\.pianoTheme) private var theme
+ @Binding var selection: SongPracticeMode
+ private func details(_ mode: SongPracticeMode) -> (String,String) {
+  switch mode {
+  case .listenAndPlay: return ("speaker.wave.2.fill","Hear a demo, then play your turn")
+  case .practiceOnly: return ("pianokeys","Check your notes as you practice")
+  case .followSheet: return ("music.note.list","Follow the full sheet without grading")
+  }
+ }
+ var body: some View {
+  VStack(alignment:.leading,spacing:10) {
+   Label("Practice mode",systemImage:"slider.horizontal.3").font(.headline)
+   ForEach(SongPracticeMode.allCases,id:\.self) { mode in
+    let selected = selection == mode
+    let detail = details(mode)
+    Button { selection = mode } label: {
+     HStack(spacing:12) {
+      Image(systemName:detail.0).font(.title3).frame(width:28)
+      VStack(alignment:.leading,spacing:3) {
+       Text(mode.rawValue).font(.headline)
+       Text(detail.1).font(.caption).foregroundStyle(theme.secondaryText)
+      }
+      Spacer(minLength:4)
+      Image(systemName:selected ? "checkmark.circle.fill" : "circle").font(.title3)
+     }
+     .foregroundStyle(theme.accent).padding(12).frame(maxWidth:.infinity,alignment:.leading)
+     .background(selected ? theme.wash : theme.surface,in:RoundedRectangle(cornerRadius:theme.radius))
+     .overlay(RoundedRectangle(cornerRadius:theme.radius).stroke(selected ? theme.accent : theme.border,lineWidth:selected ? 2 : 1))
+    }.buttonStyle(.plain)
+     .accessibilityAddTraits(selected ? [.isSelected] : [])
+   }
+  }.padding(14).background(theme.surface,in:RoundedRectangle(cornerRadius:theme.radius))
  }
 }
